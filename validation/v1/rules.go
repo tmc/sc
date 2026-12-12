@@ -39,9 +39,7 @@ func validateRootState(statechart *sc.Statechart) error {
 	return nil
 }
 
-// validateDeterministicTransitionSelection ensures that transitions are deterministic.
-// This is a simplified implementation - a full implementation would need to analyze
-// guards and potential conflicts.
+// validateDeterministicTransitionSelection reports unconditional ties.
 func validateDeterministicTransitionSelection(statechart *sc.Statechart) error {
 	return firstIssueError(collectDeterministicTransitionSelectionIssues(statechart))
 }

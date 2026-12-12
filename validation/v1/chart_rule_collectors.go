@@ -278,24 +278,27 @@ func collectDeterministicTransitionSelectionIssues(statechart *sc.Statechart) []
 	}
 
 	var issues []validationIssue
-	eventTransitions := make(map[string]map[string]string)
-	for i, transition := range statechart.Transitions {
-		if transition == nil || transition.Event == "" {
+	// Guards depend on runtime context. Only flag unconditional alternatives
+	// that priority cannot distinguish.
+	type key struct {
+		source, event string
+		priority      int32
+	}
+	first := make(map[key]string)
+	for i, t := range statechart.Transitions {
+		if t == nil || t.Event == "" || t.Guard != nil && (t.Guard.Condition != nil || t.Guard.Expression != "") {
 			continue
 		}
-
 		path := transitionXPath(i)
-		for _, source := range transition.From {
-			if eventTransitions[transition.Event] == nil {
-				eventTransitions[transition.Event] = make(map[string]string)
-			}
-			if firstPath, ok := eventTransitions[transition.Event][source]; ok {
-				issues = append(issues, issuef([]string{firstPath, path},
+		for _, source := range t.From {
+			k := key{source, t.Event, t.Priority}
+			if prev, ok := first[k]; ok {
+				issues = append(issues, issuef([]string{prev, path},
 					"non-deterministic transitions: multiple transitions from state '%s' on event '%s'",
-					source, transition.Event))
+					source, t.Event))
 				continue
 			}
-			eventTransitions[transition.Event][source] = path
+			first[k] = path
 		}
 	}
 
