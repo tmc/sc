@@ -68,9 +68,10 @@ func NewMachine(statechart *Statechart, id string, initialContext *structpb.Stru
 
 // Start starts the machine. The first Start after NewMachine or Reset
 // enters the configuration, running entry actions outermost first as
-// SCXML does; a Start after Stop resumes without entering again. Start
-// then takes eventless transitions and done.state events until the
-// configuration is stable, as Step does.
+// SCXML does; a Start after Stop resumes without entering again. If the
+// top state is complete, Start halts the machine. Otherwise it takes
+// eventless transitions and done.state events until the configuration
+// is stable, as Step does.
 func (m *MachineWrapper) Start() error {
 	if m == nil {
 		return fmt.Errorf("machine is nil")
@@ -89,10 +90,10 @@ func (m *MachineWrapper) Start() error {
 
 	m.State = sc.MachineStateRunning
 	x := newChartIndex(m.statechart.RootState)
+	active := m.activeSet()
 	var internal []string
 	if !m.entered {
 		m.entered = true
-		active := m.activeSet()
 		var states []*sc.State
 		for l := range active {
 			if s := x.states[l]; s != nil && s != x.root {
@@ -114,6 +115,9 @@ func (m *MachineWrapper) Start() error {
 		ResultingConfiguration: m.cloneConfiguration(m.Configuration),
 		Context:                m.getContextUnsafe(),
 	})
+	if m.haltIfFinal(x, active) {
+		return nil
+	}
 	_, err := m.step(x, "", internal)
 	return err
 }
@@ -156,9 +160,10 @@ func (m *MachineWrapper) IsStopped() bool {
 	return m.State == sc.MachineStateStopped
 }
 
-// IsFinal reports whether the machine has completed: its top state (the
-// root, or the root's only child) is a compound state whose active child
-// is a final state, or a parallel state whose regions have all completed.
+// IsFinal reports whether the top state has completed. The top state is
+// the root unless it wraps a single compound or parallel state. A compound
+// state completes when its active child is final, and a parallel state
+// when all its regions have completed.
 func (m *MachineWrapper) IsFinal() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -396,24 +401,30 @@ func (m *MachineWrapper) microstep(x *chartIndex, docOrder map[*sc.Transition]in
 		Context:                m.getContextUnsafe(),
 	})
 
-	if x.isInFinalState(topState(x.root), active) {
-		m.State = sc.MachineStateStopped
-		m.addStep(&sc.Step{
-			Events:                 []*sc.Event{{Label: "__FINAL__"}},
-			Transitions:            []*sc.Transition{},
-			StartingConfiguration:  m.cloneConfiguration(m.Configuration),
-			ResultingConfiguration: m.cloneConfiguration(m.Configuration),
-			Context:                m.getContextUnsafe(),
-		})
-	}
+	m.haltIfFinal(x, active)
 	return true, nil
 }
 
-// topState returns the state whose completion halts a machine: the root,
-// or the root's only child, which is how a chart with a single top-level
-// state is conventionally written.
+// Check completion after recording entry and before processing internal events.
+func (m *MachineWrapper) haltIfFinal(x *chartIndex, active map[string]bool) bool {
+	if !x.isInFinalState(topState(x.root), active) {
+		return false
+	}
+	m.State = sc.MachineStateStopped
+	m.addStep(&sc.Step{
+		Events:                 []*sc.Event{{Label: "__FINAL__"}},
+		Transitions:            []*sc.Transition{},
+		StartingConfiguration:  m.cloneConfiguration(m.Configuration),
+		ResultingConfiguration: m.cloneConfiguration(m.Configuration),
+		Context:                m.getContextUnsafe(),
+	})
+	return true
+}
+
+// A root wrapping a single compound or parallel state delegates completion
+// to that state. A lone final leaf completes the root itself.
 func topState(root *sc.State) *sc.State {
-	if len(root.Children) == 1 {
+	if len(root.Children) == 1 && hasSubstates(root.Children[0]) {
 		return root.Children[0]
 	}
 	return root

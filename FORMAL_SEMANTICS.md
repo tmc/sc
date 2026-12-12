@@ -77,8 +77,10 @@ resulting configuration is stable. A macrostep that has not settled after
 1000 microsteps fails. Each microstep is recorded in the step history.
 
 Starting a machine enters its initial configuration outermost first,
-running entry actions, and then settles it as a macrostep with no external
-event.
+runs entry actions, and records `__START__`. If the top state is already
+complete, the machine records `__FINAL__` and halts immediately. Otherwise
+it settles as a macrostep with no external event. Both startup and any
+resulting internal steps belong to macrostep zero.
 
 ## Orthogonal Regions
 
