@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/tmc/sc"
@@ -1285,11 +1286,11 @@ func uniquePermutations(values []string) [][]string {
 }
 
 func statemateKey(config *sc.Configuration, input []string) string {
-	return fmt.Sprintf("%s|%s", configKey(config), strings.Join(uniqueSortedStrings(input), ","))
+	return fmt.Sprintf("%s|%s", configKey(config), labelKey(uniqueSortedStrings(input)))
 }
 
 func umlKey(config *sc.Configuration, queue []string) string {
-	return fmt.Sprintf("%s|%s", configKey(config), strings.Join(queue, ","))
+	return fmt.Sprintf("%s|%s", configKey(config), labelKey(queue))
 }
 
 func configKey(config *sc.Configuration) string {
@@ -1300,7 +1301,7 @@ func configKey(config *sc.Configuration) string {
 		}
 	}
 	sort.Strings(labels)
-	return strings.Join(labels, ",")
+	return labelKey(labels)
 }
 
 func cloneSeen(seen map[string]bool) map[string]bool {
@@ -1343,7 +1344,7 @@ func dedupeQueues(queues [][]string) [][]string {
 	seen := make(map[string]bool)
 	var out [][]string
 	for _, queue := range queues {
-		key := strings.Join(queue, ",")
+		key := labelKey(queue)
 		if seen[key] {
 			continue
 		}
@@ -1361,10 +1362,10 @@ func reactionKey(reaction *ReconciledReaction) string {
 	queue := ""
 	finalConfig := ""
 	if reaction.Final != nil {
-		queue = strings.Join(reaction.Final.Queue, ",")
+		queue = labelKey(reaction.Final.Queue)
 		finalConfig = configKey(reaction.Final.Configuration)
 	}
-	return fmt.Sprintf("%s|%t|%s|%s", strings.Join(steps, "/"), reaction.Diverged, finalConfig, queue)
+	return fmt.Sprintf("%q|%t|%s|%s", steps, reaction.Diverged, finalConfig, queue)
 }
 
 func transitionSetKey(transitions []*sc.Transition) string {
@@ -1373,5 +1374,21 @@ func transitionSetKey(transitions []*sc.Transition) string {
 		labels = append(labels, transition.Label)
 	}
 	sort.Strings(labels)
-	return strings.Join(labels, ",")
+	return labelKey(labels)
+}
+
+// Quote labels that could be mistaken for separators or an empty set.
+// Ordinary transition names stay readable in diagnostics.
+func labelKey(labels []string) string {
+	var b strings.Builder
+	for i, label := range labels {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		if label == "" || strings.ContainsAny(label, ",|\"") {
+			label = strconv.Quote(label)
+		}
+		b.WriteString(label)
+	}
+	return b.String()
 }
