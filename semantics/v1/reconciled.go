@@ -46,6 +46,13 @@ func (v SemanticsVariant) String() string {
 type ReconciledOptions struct {
 	// MaxSteps bounds superstep exploration. Zero selects a conservative default.
 	MaxSteps int
+	// MaxWork bounds the total search in one ReactionsWithOptions call,
+	// across all event orders and branches. Zero leaves the search unlimited.
+	// Work counts search nodes and elements scanned or copied in permutations,
+	// queues, transition sets, snapshots and reaction paths. This deterministic
+	// estimate excludes chart setup, guard and action evaluation, and
+	// CheckReconciledConstraints. Time and memory vary with the chart.
+	MaxWork int
 	// UMLInternalPriority makes the UML semantics meet constraint C17:
 	// events a step generates are queued ahead of all queued events,
 	// so the most recently generated are processed first.
@@ -105,13 +112,17 @@ func (s *Statechart) Reactions(variant SemanticsVariant, runtime *ReconciledRunt
 }
 
 // ReactionsWithOptions enumerates possible reactions under a semantics variant
-// using the provided execution options.
+// using the provided execution options. Exceeding MaxWork returns an error
+// and no reactions. Reaching MaxSteps still marks a branch as diverged.
 func (s *Statechart) ReactionsWithOptions(variant SemanticsVariant, runtime *ReconciledRuntime, options ReconciledOptions, externalEvents ...string) ([]*ReconciledReaction, error) {
 	if s == nil || s.Statechart == nil {
 		return nil, fmt.Errorf("statechart is nil")
 	}
 	if options.MaxSteps <= 0 {
 		options.MaxSteps = 256
+	}
+	if options.MaxWork < 0 {
+		return nil, fmt.Errorf("negative reaction work limit %d", options.MaxWork)
 	}
 
 	rt, err := s.normalizedRuntime(runtime)
@@ -120,6 +131,9 @@ func (s *Statechart) ReactionsWithOptions(variant SemanticsVariant, runtime *Rec
 	}
 
 	engine := newReconciledEngine(s, options)
+	if err := engine.spend(1 + len(externalEvents) + runtimeSize(rt)); err != nil {
+		return nil, err
+	}
 
 	switch variant {
 	case SemanticsFixpoint:
@@ -139,6 +153,20 @@ type reconciledEngine struct {
 	statechart *Statechart
 	x          *chartIndex
 	options    ReconciledOptions
+	work       int
+}
+
+// Charge before expanding a search node or allocating its results.
+func (e *reconciledEngine) spend(n int) error {
+	limit := e.options.MaxWork
+	if limit == 0 {
+		return nil
+	}
+	if n > limit-e.work {
+		return fmt.Errorf("reaction work limit of %d exceeded", limit)
+	}
+	e.work += n
+	return nil
 }
 
 func newReconciledEngine(s *Statechart, options ReconciledOptions) *reconciledEngine {
@@ -188,6 +216,9 @@ func (e *reconciledEngine) runStatemateReaction(runtime *ReconciledRuntime, exte
 }
 
 func (e *reconciledEngine) runStatemateSuperstep(runtime *ReconciledRuntime, input []string, seen map[string]bool, depth int) ([]*ReconciledReaction, error) {
+	if err := e.spend(1 + len(seen) + len(input) + runtimeSize(runtime)); err != nil {
+		return nil, err
+	}
 	if depth >= e.options.MaxSteps {
 		return []*ReconciledReaction{{
 			Diverged: true,
@@ -247,11 +278,11 @@ func (e *reconciledEngine) runStatemateSuperstep(runtime *ReconciledRuntime, inp
 			return nil, err
 		}
 		for _, sub := range subReactions {
-			reactions = append(reactions, &ReconciledReaction{
-				Steps:    append([]*sc.Step{result.step}, cloneSteps(sub.Steps)...),
-				Final:    cloneRuntime(sub.Final),
-				Diverged: sub.Diverged,
-			})
+			reaction, err := e.join([]*sc.Step{result.step}, sub)
+			if err != nil {
+				return nil, err
+			}
+			reactions = append(reactions, reaction)
 		}
 	}
 
@@ -266,8 +297,15 @@ func (e *reconciledEngine) runSingleEventStatemate(runtime *ReconciledRuntime, e
 		}}, nil
 	}
 
+	orders, err := e.uniquePermutations(externalEvents)
+	if err != nil {
+		return nil, err
+	}
 	var reactions []*ReconciledReaction
-	for _, permutation := range uniquePermutations(externalEvents) {
+	for _, permutation := range orders {
+		if err := e.spend(runtimeSize(runtime)); err != nil {
+			return nil, err
+		}
 		current := []*ReconciledReaction{{
 			Variant: SemanticsSingleEventStatemate,
 			Final:   cloneRuntime(runtime),
@@ -276,6 +314,10 @@ func (e *reconciledEngine) runSingleEventStatemate(runtime *ReconciledRuntime, e
 			var next []*ReconciledReaction
 			for _, prefix := range current {
 				if prefix.Diverged {
+					// Deduplication still visits each step.
+					if err := e.spend(1 + len(prefix.Steps)); err != nil {
+						return nil, err
+					}
 					next = append(next, prefix)
 					continue
 				}
@@ -284,12 +326,11 @@ func (e *reconciledEngine) runSingleEventStatemate(runtime *ReconciledRuntime, e
 					return nil, err
 				}
 				for _, suffix := range part {
-					next = append(next, &ReconciledReaction{
-						Variant:  SemanticsSingleEventStatemate,
-						Steps:    append(cloneSteps(prefix.Steps), cloneSteps(suffix.Steps)...),
-						Final:    cloneRuntime(suffix.Final),
-						Diverged: suffix.Diverged,
-					})
+					reaction, err := e.join(prefix.Steps, suffix)
+					if err != nil {
+						return nil, err
+					}
+					next = append(next, reaction)
 				}
 			}
 			current = dedupeReactions(next)
@@ -304,8 +345,12 @@ func (e *reconciledEngine) runSingleEventStatemate(runtime *ReconciledRuntime, e
 }
 
 func (e *reconciledEngine) runUML(runtime *ReconciledRuntime, externalEvents []string) ([]*ReconciledReaction, error) {
+	orders, err := e.uniquePermutations(externalEvents)
+	if err != nil {
+		return nil, err
+	}
 	var reactions []*ReconciledReaction
-	for _, permutation := range uniquePermutations(externalEvents) {
+	for _, permutation := range orders {
 		queued := cloneRuntime(runtime)
 		queued.Queue = append(append([]string{}, runtime.Queue...), permutation...)
 		part, err := e.runUMLQueue(queued, nil, 0)
@@ -322,6 +367,9 @@ func (e *reconciledEngine) runUML(runtime *ReconciledRuntime, externalEvents []s
 }
 
 func (e *reconciledEngine) runUMLQueue(runtime *ReconciledRuntime, seen map[string]bool, depth int) ([]*ReconciledReaction, error) {
+	if err := e.spend(1 + len(seen) + runtimeSize(runtime)); err != nil {
+		return nil, err
+	}
 	if depth >= e.options.MaxSteps {
 		return []*ReconciledReaction{{
 			Diverged: true,
@@ -378,7 +426,11 @@ func (e *reconciledEngine) runUMLQueue(runtime *ReconciledRuntime, seen map[stri
 			return nil, err
 		}
 
-		for _, queue := range e.enqueueGenerated(tail, result.generated) {
+		queues, err := e.enqueueGenerated(tail, result.generated)
+		if err != nil {
+			return nil, err
+		}
+		for _, queue := range queues {
 			subRuntime := &ReconciledRuntime{
 				Configuration: result.configuration,
 				Context:       result.context,
@@ -389,11 +441,11 @@ func (e *reconciledEngine) runUMLQueue(runtime *ReconciledRuntime, seen map[stri
 				return nil, err
 			}
 			for _, sub := range subReactions {
-				reactions = append(reactions, &ReconciledReaction{
-					Steps:    append([]*sc.Step{result.step}, cloneSteps(sub.Steps)...),
-					Final:    cloneRuntime(sub.Final),
-					Diverged: sub.Diverged,
-				})
+				reaction, err := e.join([]*sc.Step{result.step}, sub)
+				if err != nil {
+					return nil, err
+				}
+				reactions = append(reactions, reaction)
 			}
 		}
 	}
@@ -401,13 +453,23 @@ func (e *reconciledEngine) runUMLQueue(runtime *ReconciledRuntime, seen map[stri
 	return dedupeReactions(reactions), nil
 }
 
-func (e *reconciledEngine) enqueueGenerated(existing, generated []string) [][]string {
+func (e *reconciledEngine) enqueueGenerated(existing, generated []string) ([][]string, error) {
 	if len(generated) == 0 {
-		return [][]string{append([]string{}, existing...)}
+		if err := e.spend(1 + len(existing)); err != nil {
+			return nil, err
+		}
+		return [][]string{append([]string{}, existing...)}, nil
+	}
+	orders, err := e.uniquePermutations(generated)
+	if err != nil {
+		return nil, err
 	}
 
 	var queues [][]string
-	for _, permutation := range uniquePermutations(generated) {
+	for _, permutation := range orders {
+		if err := e.spend(1 + len(existing) + len(permutation)); err != nil {
+			return nil, err
+		}
 		if e.options.UMLInternalPriority {
 			queue := append([]string{}, permutation...)
 			queue = append(queue, existing...)
@@ -419,7 +481,7 @@ func (e *reconciledEngine) enqueueGenerated(existing, generated []string) [][]st
 		queue = append(queue, permutation...)
 		queues = append(queues, queue)
 	}
-	return dedupeQueues(queues)
+	return dedupeQueues(queues), nil
 }
 
 func (e *reconciledEngine) validSteps(config *sc.Configuration, context *structpb.Struct, input []string, variant SemanticsVariant) ([][]*sc.Transition, error) {
@@ -447,6 +509,9 @@ func (e *reconciledEngine) validSteps(config *sc.Configuration, context *structp
 	}
 	var steps [][]*sc.Transition
 	for _, subset := range subsets {
+		if err := e.spend(1 + len(input) + len(subset)); err != nil {
+			return nil, err
+		}
 		effectiveInput := uniqueSortedStrings(input)
 		if variant == SemanticsFixpoint {
 			effectiveInput = unionStrings(effectiveInput, e.generatedEvents(subset))
@@ -496,6 +561,9 @@ func (e *reconciledEngine) isStep(transitions []*sc.Transition, config *sc.Confi
 func (e *reconciledEngine) validPriority(step, enabled []*sc.Transition, variant SemanticsVariant) (bool, error) {
 	stepSet := transitionSet(step)
 	for _, inStep := range step {
+		if err := e.spend(len(enabled)); err != nil {
+			return false, err
+		}
 		for _, candidate := range enabled {
 			if stepSet[candidate] {
 				continue
@@ -535,6 +603,9 @@ func (e *reconciledEngine) higherPriority(left, right *sc.Transition, variant Se
 }
 
 func (e *reconciledEngine) executeStep(runtime *ReconciledRuntime, input []string, transitions []*sc.Transition) (*stepResult, error) {
+	if err := e.spend(1 + len(input) + len(transitions) + runtimeSize(runtime)); err != nil {
+		return nil, err
+	}
 	newContext := e.statechart.cloneContext(runtime.Context)
 	for _, transition := range transitions {
 		for _, action := range transition.Actions {
@@ -729,6 +800,9 @@ func (e *reconciledEngine) consistent(states []StateLabel) (bool, error) {
 }
 
 func (e *reconciledEngine) relevantTransitions(config *sc.Configuration, context *structpb.Struct) ([]*sc.Transition, error) {
+	if err := e.spend(len(e.statechart.Transitions)); err != nil {
+		return nil, err
+	}
 	active := configurationSet(config)
 	var relevant []*sc.Transition
 	for _, transition := range e.statechart.Transitions {
@@ -750,6 +824,9 @@ func (e *reconciledEngine) relevantTransitions(config *sc.Configuration, context
 }
 
 func (e *reconciledEngine) enabledTransitions(config *sc.Configuration, context *structpb.Struct, input []string) ([]*sc.Transition, error) {
+	if err := e.spend(len(e.statechart.Transitions) + len(input)); err != nil {
+		return nil, err
+	}
 	active := configurationSet(config)
 	inputSet := stringSet(input)
 
@@ -785,6 +862,9 @@ func (e *reconciledEngine) guardPasses(transition *sc.Transition, context *struc
 
 func (e *reconciledEngine) transitionsConsistent(transitions []*sc.Transition) (bool, error) {
 	for i := range transitions {
+		if err := e.spend(len(transitions) - i - 1); err != nil {
+			return false, err
+		}
 		for j := i + 1; j < len(transitions); j++ {
 			ok, err := e.transitionsPairConsistent(transitions[i], transitions[j])
 			if err != nil {
@@ -1021,6 +1101,10 @@ type stepResult struct {
 	generated     []string
 }
 
+func runtimeSize(r *ReconciledRuntime) int {
+	return len(r.Configuration.GetStates()) + len(r.Context.GetFields()) + len(r.Queue)
+}
+
 func cloneRuntime(runtime *ReconciledRuntime) *ReconciledRuntime {
 	if runtime == nil {
 		return nil
@@ -1070,13 +1154,21 @@ func cloneTransitions(transitions []*sc.Transition) []*sc.Transition {
 	return out
 }
 
-func cloneSteps(steps []*sc.Step) []*sc.Step {
-	if len(steps) == 0 {
-		return nil
+// join copies the whole path. Even a linear search can copy a quadratic
+// number of steps while unwinding.
+func (e *reconciledEngine) join(prefix []*sc.Step, suffix *ReconciledReaction) (*ReconciledReaction, error) {
+	n := len(prefix) + len(suffix.Steps)
+	if err := e.spend(1 + n + runtimeSize(suffix.Final)); err != nil {
+		return nil, err
 	}
-	out := make([]*sc.Step, len(steps))
-	copy(out, steps)
-	return out
+	steps := make([]*sc.Step, 0, n)
+	steps = append(steps, prefix...)
+	steps = append(steps, suffix.Steps...)
+	return &ReconciledReaction{
+		Steps:    steps,
+		Final:    cloneRuntime(suffix.Final),
+		Diverged: suffix.Diverged,
+	}, nil
 }
 
 func allSourcesActive(transition *sc.Transition, active map[string]bool) bool {
@@ -1182,8 +1274,14 @@ func (e *reconciledEngine) hasHistoryTargets(transition *sc.Transition) bool {
 // one region are never consistent with each other.
 func (e *reconciledEngine) consistentSubsets(transitions []*sc.Transition) ([][]*sc.Transition, error) {
 	n := len(transitions)
+	if err := e.spend(n); err != nil {
+		return nil, err
+	}
 	ok := make([][]bool, n)
 	for i := range n {
+		if err := e.spend(n); err != nil {
+			return nil, err
+		}
 		ok[i] = make([]bool, n)
 		for j := range i {
 			c, err := e.transitionsPairConsistent(transitions[i], transitions[j])
@@ -1195,27 +1293,35 @@ func (e *reconciledEngine) consistentSubsets(transitions []*sc.Transition) ([][]
 	}
 	var subsets [][]*sc.Transition
 	var chosen []int
-	var walk func(i int)
-	walk = func(i int) {
+	var walk func(i int) error
+	walk = func(i int) error {
+		if err := e.spend(1 + len(chosen)); err != nil {
+			return err
+		}
 		if i == n {
 			subset := make([]*sc.Transition, len(chosen))
 			for k, c := range chosen {
 				subset[k] = transitions[c]
 			}
 			subsets = append(subsets, subset)
-			return
+			return nil
 		}
-		walk(i + 1)
+		if err := walk(i + 1); err != nil {
+			return err
+		}
 		for _, c := range chosen {
 			if !ok[i][c] {
-				return
+				return nil
 			}
 		}
 		chosen = append(chosen, i)
-		walk(i + 1)
+		err := walk(i + 1)
 		chosen = chosen[:len(chosen)-1]
+		return err
 	}
-	walk(0)
+	if err := walk(0); err != nil {
+		return nil, err
+	}
 	return subsets, nil
 }
 
@@ -1247,42 +1353,37 @@ func stringSet(values []string) map[string]bool {
 	return set
 }
 
-func uniquePermutations(values []string) [][]string {
-	sorted := append([]string{}, values...)
-	sort.Strings(sorted)
-
-	var (
-		out  [][]string
-		path []string
-		used = make([]bool, len(sorted))
-	)
-
-	var walk func()
-	walk = func() {
-		if len(path) == len(sorted) {
-			out = append(out, append([]string{}, path...))
-			return
-		}
-		for i := range sorted {
-			if used[i] {
-				continue
-			}
-			if i > 0 && sorted[i] == sorted[i-1] && !used[i-1] {
-				continue
-			}
-			used[i] = true
-			path = append(path, sorted[i])
-			walk()
-			path = path[:len(path)-1]
-			used[i] = false
-		}
+// Walk in lexicographic order. Each distinct permutation takes at most
+// a linear scan, even if all the values are equal.
+func (e *reconciledEngine) uniquePermutations(values []string) ([][]string, error) {
+	if err := e.spend(len(values)); err != nil {
+		return nil, err
 	}
+	p := slices.Clone(values)
+	sort.Strings(p)
+	var out [][]string
+	for {
+		if err := e.spend(1 + len(p)); err != nil {
+			return nil, err
+		}
+		out = append(out, append([]string{}, p...))
 
-	walk()
-	if len(out) == 0 {
-		return [][]string{{}}
+		// Increase the last element that can grow, then take the
+		// smallest possible suffix.
+		i := len(p) - 2
+		for i >= 0 && p[i] >= p[i+1] {
+			i--
+		}
+		if i < 0 {
+			return out, nil
+		}
+		j := len(p) - 1
+		for p[j] <= p[i] {
+			j--
+		}
+		p[i], p[j] = p[j], p[i]
+		slices.Reverse(p[i+1:])
 	}
-	return out
 }
 
 func statemateKey(config *sc.Configuration, input []string) string {
