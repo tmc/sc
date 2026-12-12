@@ -1,0 +1,16 @@
+# Binaries built with go build
+/sc
+/sc-mcp
+/sc-run
+*.exe
+*.test
+*.out
+
+# Tutorial output
+tutorial/traffic_light_statechart.json
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
