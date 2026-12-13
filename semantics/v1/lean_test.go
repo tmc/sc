@@ -303,6 +303,7 @@ func TestLeanReactions(t *testing.T) {
 		{"completion-consistency", chartC16},
 		{"nested-priority", leanPriorityChart},
 		{"join-priority", leanJoinChart},
+		{"theorem7", priorityJoin},
 		{"redundant-sources", leanRedundantChart},
 		{"join-source-order", func() *Statechart {
 			c := leanJoinChart()
@@ -351,7 +352,7 @@ func TestLeanReactions(t *testing.T) {
 			}
 			r.Config = goInitial
 			r.Op = "reactions"
-			inputs := [][]string{nil, {"e"}, {"e", "f"}, {"f", "e"}, {"e", "e"}, {"i"}, {"unknown"}}
+			inputs := [][]string{nil, {"e"}, {"e", "f"}, {"f", "e"}, {"e", "e"}, {"i"}, {"i", "j"}, {"unknown"}}
 			for v := SemanticsFixpoint; v <= SemanticsUML; v++ {
 				for _, priority := range []bool{false, true} {
 					for i, input := range inputs {
@@ -543,6 +544,7 @@ func TestLeanConstraints(t *testing.T) {
 		{"C13-completion", chartC13Completion},
 		{"C14-C15-repeated", leanDuplicateRaise},
 		{"C15-completion", chartC15Completion},
+		{"theorem7", priorityJoin},
 		{"choice", leanChoiceChart},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -312,8 +312,8 @@ def theorem6_statement : Prop :=
 -- Theorem 7 (Sect. 5.5). Let SC satisfy C1-C6, let SC' be a sequential
 -- component and φ(SC') a PLTL-X formula over in(s), s ∈ SC'. Then
 -- FP(SC) |= φ(SC') ⇔ SM(SC) |= φ(SC'). Theorem2.theorem7External proves
--- it for external input (theorem7External_statement). Open with internal
--- input.
+-- it for external input (theorem7External_statement). Internal input
+-- permits a counterexample. See Examples.theorem7_statement_false.
 def theorem7_statement : Prop :=
   ∀ (chart : Chart) (X : List String) (φ : Formula), IsStatechart chart ->
     ConstraintsC1C6 chart -> SequentialComponent chart.root X -> (∀ s ∈ φ.atoms, s ∈ X) ->

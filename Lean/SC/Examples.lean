@@ -984,14 +984,14 @@ private theorem singleEventMove_of_unstable {chart : Chart} {v w : Valuation}
 
 -- idleTail event config lists ⟨config, []⟩, ⟨config, [event]⟩,
 -- ⟨config, []⟩, ...
-private def idleTail (event : String) (config : List String) (n : Nat) : Valuation :=
+def idleTail (event : String) (config : List String) (n : Nat) : Valuation :=
   if n % 2 = 0 then ⟨config, []⟩ else ⟨config, [event]⟩
 
 -- A Statemate run stays in a stable configuration by reacting to an
 -- event that enables no transition there. The runs below take it from
 -- E, the events that trigger transitions (Sect. 2), so that they are
 -- runs of the paper's STSs.
-private theorem idleTail_move {chart : Chart} {event : String} {config : List String}
+theorem idleTail_move {chart : Chart} {event : String} {config : List String}
     (hs : StatemateStable chart ⟨config, []⟩)
     (hstep : IsStep chart SemanticsVariant.statemate config [event] [])
     (hfix : nextConfig chart.root config [] = config) (n : Nat) :

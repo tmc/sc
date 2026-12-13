@@ -76,3 +76,8 @@ end
 #guard_msgs in #check relevant_minimalSources_iff
 /-- info: 'SC.relevant_minimalSources_iff' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms relevant_minimalSources_iff
+
+/-- info: SC.Examples.theorem7_statement_false : ¬theorem7_statement -/
+#guard_msgs in #check Examples.theorem7_statement_false
+/-- info: 'SC.Examples.theorem7_statement_false' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Examples.theorem7_statement_false

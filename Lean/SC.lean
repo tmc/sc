@@ -15,6 +15,7 @@ import SC.Theorem2
 import SC.Theorem3
 import SC.Theorem4
 import SC.Theorem5
+import SC.Theorem7
 import SC.Theorem8
 import SC.Examples
 import SC.WellFormed
