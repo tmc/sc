@@ -14,4 +14,4 @@ lean_exe scdiff where
 @[test_driver]
 lean_lib SCTests where
   srcDir := "Lean"
-  roots := #[`SCTests, `TrafficLight]
+  roots := #[`SCTests, `TrafficLight, `Batch]

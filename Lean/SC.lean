@@ -11,6 +11,7 @@ import SC.Completeness
 import SC.Constraints
 import SC.Runs
 import SC.Coincidence
+import SC.WellFormed
 import SC.Theorem1
 import SC.Theorem2
 import SC.Theorem3
@@ -18,6 +19,6 @@ import SC.Theorem4
 import SC.Theorem5
 import SC.Theorem7
 import SC.Theorem8
+import SC.SingleTrigger
 import SC.Examples
 import SC.CompletionJoin
-import SC.WellFormed

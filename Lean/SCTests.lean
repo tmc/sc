@@ -68,6 +68,9 @@ example : ¬ (Reaction.mk [[left]] ["B"] false).Covers [[left]] ["C"] := by
 
 end
 
+-- The join needs transitions with distinct external triggers.
+example : ¬ SingleTrigger Examples.CompletionJoin.chart := by decide +kernel
+
 -- Detect a changed hypothesis even if the weakened statement still builds.
 
 /-- info: SC.Valuation.cycleKey_eq_iff (v w : Valuation) :
@@ -150,3 +153,33 @@ end
 #guard_msgs in #check Examples.theorem4External_statement_false
 /-- info: 'SC.Examples.theorem4External_statement_false' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Examples.theorem4External_statement_false
+
+/-- info: SC.SingleTrigger.reaction {chart : Chart} {config input : List String} (single : SingleTrigger chart)
+  {steps : List (List Transition)} {final : List String}
+  (stable : StatemateStable chart { config := config, input := [] }) (ne : input ≠ [])
+  (external : ∀ (e : String), e ∈ input → ¬e ∈ internalEvents chart)
+  (h : StatemateReaction chart config input steps final) :
+  ∃ e, e ∈ input ∧ StatemateReaction chart config [e] steps final -/
+#guard_msgs in #check SingleTrigger.reaction
+/-- info: 'SC.SingleTrigger.reaction' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms SingleTrigger.reaction
+
+/-- info: SC.SingleTrigger.run {chart : Chart} (single : SingleTrigger chart) {π : Nat → Valuation}
+  (h : IsRun (statemateExternalSTS chart) π) :
+  ∃ π',
+    IsRun (singleEventExternalSTS chart) π' ∧
+      ∀ (n : Nat),
+        (π' n).config = (π n).config ∧
+          (∀ (e : String), e ∈ (π' n).input → e ∈ (π n).input) ∧
+            (StatemateStable chart (π' n) ↔ StatemateStable chart (π n)) -/
+#guard_msgs in #check SingleTrigger.run
+/-- info: 'SC.SingleTrigger.run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms SingleTrigger.run
+
+/-- info: SC.SingleTrigger.fair {chart : Chart} {p : Bool} {φ : Formula} (single : SingleTrigger chart)
+  (h : Theorem5Hypotheses chart) (priority : C17Paper p)
+  (atoms : ∀ (s : String), s ∈ φ.atoms → s ∈ chart.root.allLabels) :
+  Models (statemateExternalSTS chart) InState φ ↔ FairModels (umlExternalSTS chart p) chart p φ -/
+#guard_msgs in #check SingleTrigger.fair
+/-- info: 'SC.SingleTrigger.fair' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms SingleTrigger.fair
