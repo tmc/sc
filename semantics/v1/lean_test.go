@@ -314,6 +314,7 @@ func TestLeanReactions(t *testing.T) {
 		{"join-priority", leanJoinChart},
 		{"theorem7", priorityJoin},
 		{"completion-join", completionJoin},
+		{"batch", leanBatchChart},
 		{"redundant-sources", leanRedundantChart},
 		{"join-source-order", func() *Statechart {
 			c := leanJoinChart()
@@ -401,6 +402,16 @@ func leanRedundantChart() *Statechart {
 		orState("RB", false, leaf("b1", true)))), leaf("B", false), leaf("C", false)),
 		&sc.Transition{Label: "t1", From: []string{"P", "a1"}, To: []string{"B"}, Event: "e"},
 		&sc.Transition{Label: "t2", From: []string{"P", "b1"}, To: []string{"C"}, Event: "e"})
+}
+
+// Lean/Batch.lean with the standard input names e (tick) and f (reset).
+func leanBatchChart() *Statechart {
+	return newChart(root(initial(andState("P",
+		orState("A", false, leaf("a0", true), leaf("a1", false), leaf("a2", false)),
+		orState("B", false, leaf("b0", true), leaf("b1", false))))),
+		tr("left", "a0", "e", "a1"), tr("right", "b0", "e", "b1"),
+		tr("finish", "a1", "", "a2"),
+		&sc.Transition{Label: "reset", From: []string{"a2", "b1"}, To: []string{"P"}, Event: "f"})
 }
 
 func leanQueueChart() *Statechart {
@@ -562,6 +573,7 @@ func TestLeanConstraints(t *testing.T) {
 		{"C15-completion", chartC15Completion},
 		{"theorem7", priorityJoin},
 		{"completion-join", completionJoin},
+		{"batch", leanBatchChart},
 		{"choice", leanChoiceChart},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
