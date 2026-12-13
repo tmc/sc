@@ -167,7 +167,14 @@ def Prec (chart : Chart) (admissible : Transition -> Prop) [DecidablePred admiss
 
 instance (chart : Chart) (admissible : Transition -> Prop) [DecidablePred admissible]
     (e e' : String) : Decidable (Prec chart admissible e e') :=
-  inferInstanceAs (Decidable (_ ∧ _))
+  -- Filter by event before testing reachability. Deciding both sides of
+  -- each conjunction eagerly repeats the closure for unrelated triples.
+  let onEvent := fun e => chart.transitions.filter (fun t => decide (admissible t ∧ t.event = some e))
+  decidable_of_iff
+    (e ≠ e' ∧ ∃ t ∈ onEvent e, ∃ u ∈ onEvent e',
+      MakesRelevant chart u t ∨ (transitionsConflict chart.root t u ∧
+        ∃ v ∈ onEvent e', TransitionsConsistent chart.root v t ∨ MakesRelevant chart t v))
+    (by simp [Prec, onEvent, and_assoc])
 
 -- The events of admissible transitions, which contain both ends of
 -- every prec pair.
