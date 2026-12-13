@@ -1,26 +1,103 @@
-# Lean formalization of Eshuis 2009
+# Statecharts in Lean
 
-The `SC` library formalizes the four execution models and the coincidence
-results in R. Eshuis, [Reconciling statechart semantics](https://doi.org/10.1016/j.scico.2008.09.001),
-*Science of Computer Programming* 74 (2009), 65–99. When do different
-ways of scheduling the same transitions preserve what a component observes?
+When can a component tell which scheduling rule a statechart uses?
+The `SC` library defines four execution models from Rik Eshuis,
+[Reconciling statechart semantics](https://doi.org/10.1016/j.scico.2008.09.001),
+*Science of Computer Programming* 74 (2009), 65–99. It gives executable
+evaluators, proves their relation to the rules and compares infinite runs.
 
-[Coincidence.lean](SC/Coincidence.lean) records the propositions as
-`*_statement`. Lemma 2 is proved directly in [Runs.lean](SC/Runs.lean).
-[Examples.lean](SC/Examples.lean) preserves counterexamples separately
-from the proofs under revised hypotheses. See [Comparing Go and Lean](PROFILES.md)
-for the executable comparison and its limits.
+Start with the [traffic light](TrafficLight.lean), a [parallel chart](Batch.lean)
+or the [results by theorem](#results).
 
-## Build
+## Use the library
 
-From the repository root:
+Install [Elan](https://lean-lang.org/install/). From the repository root,
+build the library, run its tests and replay the compiled proofs.
 
-    lake build SC
-    lake env leanchecker SC
+```sh
+lake build
+lake test
+lake env leanchecker
+lake env lean --run Lean/TrafficLight.lean
+lake env lean --run Lean/Batch.lean
+```
 
-`lean-toolchain` pins `leanprover/lean4:v4.34.0`. The library uses Lean
-core only (no Mathlib). The build also runs the `#guard` checks in
-`SC/Examples.lean`.
+`lake env leanchecker` replays the library. `make test-lean` runs the tests
+and replays the library and both examples.
+
+The [toolchain](../lean-toolchain) pins Lean 4.34.0. The library uses
+only Lean and its bundled libraries. Go is needed for the separate
+[comparison suite](PROFILES.md).
+
+For a Lake project next to a checkout named `sc`, use the same toolchain
+and add this dependency to `lakefile.toml`.
+
+```toml
+[[require]]
+name = "SC"
+path = "../sc"
+```
+
+Run `lake update` and `lake build SC`. Use `import SC.Reactions` for
+the evaluators, `import SC.Completeness` for their correspondence with
+the rules, or `import SC` for the whole library. Import `SC.WellFormed`
+to check a chart and `SC.Legality` to prove that a step preserves a legal
+configuration (`legal_nextConfig_of_isStep`).
+
+Compare the input assumptions in these two versions of Theorem 7.
+
+```lean
+import SC
+#print SC.theorem7_statement
+#check SC.Examples.theorem7_statement_false
+#print SC.theorem7External_statement
+#check SC.theorem7External
+```
+
+Use `by decide` to check a concrete chart. The [decision procedure](SC/WellFormed.lean)
+checks the tree, defaults, endpoints and consistency required by
+`IsStatechart`. The kernel checks the resulting proof.
+
+```lean
+import SC
+open SC SC.Examples
+
+def toggle : Chart :=
+  ⟨orState "root" "off" [leaf "off", leaf "on"],
+    [tr "start" "off" "press" "on", tr "stop" "on" "press" "off"]⟩
+
+example : IsStatechart toggle := by decide
+example : SingleTrigger toggle := by decide
+#eval (runStatemate toggle toggle.initial ["press"]).map (·.config)
+```
+
+## Executable reactions
+
+A `Chart` pairs a state hierarchy with a list of transitions.
+`chart.initial` gives its initial configuration. A reaction records
+the steps, the configuration they reach and a cutoff flag, `diverged`.
+
+| Evaluator | When a generated event can be used |
+| --- | --- |
+| `runFixpoint` | In the step that generates it |
+| `runStatemate` | In the following step, together with the other events generated in this step |
+| `runSingleEvent` | As in STATEMATE, with a separate reaction for each incoming event |
+| `runUML` | On delivery from the queue, after enabled completion steps |
+
+[Soundness](SC/Reactions.lean) and [completeness](SC/Completeness.lean)
+connect each evaluator to its inductive rules. For instance,
+`runStatemate_sound` turns a completed result into a legal reaction.
+`runStatemate_complete` goes the other way. For every finite reaction,
+the results contain either the same steps and final configuration
+or a cutoff on a prefix of those steps. `stepSets` preserves step order
+and compares the transitions within each step as a set.
+
+A search can stop at a repeated valuation or at the fuel bound
+(`defaultFuel`, 256). A cutoff alone cannot establish nontermination.
+When all results are complete, `Reaction.Covers.of_done` rules out the
+prefix case. [TrafficLight.lean](TrafficLight.lean) uses this to prove
+the first reaction is unique. Fixpoint has no cutoff and its reaction
+relation requires nonempty input.
 
 ## Model
 
@@ -55,17 +132,21 @@ core only (no Mathlib). The build also runs the `#guard` checks in
 | `Semantics.lean`, `Step.lean` | Scope, consistency, conflict, priority, steps, nextConfig (Sect. 2.2) |
 | `Configuration.lean`, `Legality.lean` | Legal configurations, default completion; steps keep configurations legal |
 | `Reactions.lean` | Valuations, moves and reactions of the four semantics; executable reactions and their soundness |
+| `Completeness.lean` | Enumeration of every finite reaction up to reported cutoffs |
 | `Constraints.lean`, `Reach.lean` | C1–C17 (Sect. 4), decidable |
 | `Runs.lean` | STSs, runs, stuttering equivalence, PLTL-X, Lemma 2 |
-| `Coincidence.lean` | `IsStatechart`, the STSs, the statements of Sect. 5, corrected Lemma 1 |
+| `Coincidence.lean` | The STSs, the statements of Sect. 5 and corrected Lemma 1 |
 | `Theorem1.lean` | Theorem 1 |
-| `Theorem2.lean` | Theorems 2 and 7 |
+| `Theorem2.lean` | External-input variants of Theorems 2 and 7 |
 | `Theorem3.lean` | Theorem 3 |
 | `Theorem4.lean` | Theorem 4; the Statemate/seStatemate half of Theorem 8 |
 | `Theorem5.lean` | Theorems 5 and 6, Corollary 4; Theorem 8 and Corollary 3 from Theorem 8 per run |
+| `Theorem7.lean` | A counterexample to `theorem7_statement` |
 | `Theorem8.lean` | Theorem 8 per run, Corollary 3 |
-| `Examples.lean` | Counterexamples; `#guard` checks against the Go tests |
-| `WellFormed.lean` | `WellFormed` for the `Statechart` record of `Syntax.lean`; no result uses it |
+| `Examples.lean` | Witness charts, runs and comparisons with the Go tests |
+| `CompletionJoin.lean` | Counterexamples to external-input versions of Theorems 3 and 4 |
+| `WellFormed.lean` | Decision procedures for `IsStatechart` and its tree predicates |
+| `SingleTrigger.lean` | Selecting a single external event while preserving every configuration and stability observation |
 
 ### Input
 
@@ -85,56 +166,180 @@ This difference matters for matching runs. For example, `theorem5`
 supplies a run of the model. No theorem shows that all its inputs stay
 in E when those of the given run do. Likewise, equivalence of `Models`
 over two enlarged run sets need not survive restriction to smaller sets.
-Applying either a proof or a counterexample to the paper requires checking
-its domain and scheduling assumptions.
+Applying a result to the paper requires checking the input domain and
+scheduling assumptions.
+
+For the counterexamples, Lean checks that the generated events belong
+to E. It also checks the inputs of the witness reactions and every
+position of the witness runs. STATEMATE inputs have no duplicates. A UML
+queue can contain the same event from several arrivals. See the last
+examples in [Examples.lean](SC/Examples.lean) and `witness_inputs` in
+[Theorem7.lean](SC/Theorem7.lean) and [CompletionJoin.lean](SC/CompletionJoin.lean).
 
 ## Results
 
-Of twelve propositions in the model, Lemma 2 and Theorem 5 are proved.
-Nine have counterexamples. Six have proved revisions, and the revisions
-of Theorems 3, 4 and 8 require C1 (no completion transitions) in the
-current proofs. Theorem 7 remains open in general.
+Of the twelve propositions formalized from Sect. 5, two hold as stated
+in the model and ten have counterexamples. Seven of the ten have
+revisions proved under the [assumptions below](#assumptions-beyond-the-printed-hypotheses).
+The other three revisions hold without completion transitions (C1).
+With completions, the proposed external-input versions of Theorems 3
+and 4 fail. The fair-run version of Theorem 8 remains open. A
+[separate sufficient condition](#when-one-event-suffices) covers some
+charts with completions.
 
-Names are in namespace `SC`. Counterexample charts and disproofs are in
-`SC.Examples`. Section numbers are the paper's.
+[Coincidence.lean](SC/Coincidence.lean) gives the statements. For
+example, `SC.theorem3_statement` is a proposition and
+`SC.Examples.theorem3_statement_false` proves its negation.
+[Examples.lean](SC/Examples.lean), [CompletionJoin.lean](SC/CompletionJoin.lean)
+and [Theorem7.lean](SC/Theorem7.lean) contain the witnesses. The claims
+apply to the [model and input domain](#input) defined here.
 
-| Result | Status | Lean |
-|---|---|---|
-| Lemma 1 (5.2) | Counterexample (in `lemma1Chart`, t: A → B from {root, P, A} leaves the root active but counts as entering it, so the sum is 2). CORRECTED AND PROVED (s is active after the steps iff the last step that enters or leaves s enters it, or no step does and s was active). | `lemma1_statement`, `Examples.lemma1_statement_false`; `mem_foldl_nextConfig`, `stepSequence_foldl` |
-| Lemma 2 (5.5) | PROVED. | `lemma2` |
-| Theorem 1 (5.2) | Counterexample ((ii) fails from the initial configuration of `twiceTriggered`, which meets C1–C6; with C6Strict and a legal configuration it fails on internal input, `internalInput`). CORRECTED AND PROVED (one reaction from a legal configuration, the same nonempty external input on both sides, C6Strict for C6; C4 is not used). The printed form, with the model's ⇝ (see Input), is proved for charts whose transitions generate no events. | `theorem1_statement`, `Examples.theorem1_statement_false`; `theorem1Strict_statement`, `Examples.theorem1Strict_statement_false`; `theorem1External_statement`, `theorem1External`; `theorem1_of_quiet` |
-| Theorem 2 (5.2) | Counterexample (R_X requires equal stability, and in `twiceTriggered` a Statemate superstep changes X between two unstable valuations). CORRECTED AND PROVED (external input, C6Strict for C6, R_X without the stability conjunct; C4 is not used). | `theorem2_statement`, `Examples.theorem2_statement_false`; `theorem2External_statement`, `theorem2External` |
-| Theorem 3 (5.3) | Counterexample (internal input {i, j} in `internalPair`, which meets C2–C12 and C6Strict). Corrected statement (one reaction from a stable legal configuration to nonempty external input, C6Strict): PROVED with C1; otherwise STATED ONLY (open: `theorem3Cascade_statement`, the steps of internal and completion transitions after the base case of the paper's proof). | `theorem3_statement`, `Examples.theorem3_statement_false`; `theorem3External_statement`, `theorem3External_of_c1`, `theorem3External_of_split`, `theorem3Split_of_cascade` |
-| Theorem 4 (5.3) | Counterexample (R_X requires equal stability; `twoEvents`, which meets C1–C12). Corrected statement (external input, C6Strict, R_X without the stability conjunct): PROVED with C1; otherwise STATED ONLY (it follows from Theorem 4 per run, open as Theorem 3 is). | `theorem4_statement`, `Examples.theorem4_statement_false`; `theorem4External_statement`, `theorem4External_of_c1`, `theorem4External_of_runs`; `theorem4Runs_statement`, `theorem4Runs_of_c1` |
-| Theorem 5 (5.4) | PROVED over the model's STSs, for either queue discipline; the UML run supplied is not shown to take its input from E (see Input). Also with a fair UML run, and for external input. | `theorem5_statement`, `theorem5`; `theorem5Fair_statement`, `theorem5Fair`; `theorem5External` |
-| Theorem 6 (5.4) | Counterexample (in `pendingCompletion` a UML run receives events forever and never takes the enabled completion transition). Still false for fair runs without C10 (`completionPreempted`, which meets C8 and C13–C17). CORRECTED AND PROVED (fair UML runs, C10). Also for external input. | `theorem6_statement`, `Examples.theorem6_statement_false`; `theorem6FairPrinted_statement`, `Examples.theorem6FairPrinted_statement_false`; `theorem6Fair_statement`, `theorem6Fair`; `theorem6External` |
-| Theorem 7 (5.5) | STATED ONLY (open with internal input; the paper derives it from Theorem 2, which has a counterexample in this model). Proved for external input with C6Strict, and per run. | `theorem7_statement`; `theorem7External_statement`, `theorem7External`; `theorem7Runs_statement`, `theorem7Runs` |
-| Theorem 8 (5.5) | Counterexample (internal input in `internalJoin`, which meets C1–C17 and C6Strict, under `enqueue true`, which puts newly raised internal events ahead of queued ones; C17 asks only that internal events precede external ones). Still false for external input (`pendingCompletion`, which raises no internal events, so queue order does not matter). Corrected statement (external input, C6Strict, fair UML runs): PROVED with C1; otherwise STATED ONLY (it follows from Theorem 4 per run). The UML-to-Statemate half of Theorem 8 per run is proved without C1. | `theorem8_statement`, `Examples.theorem8_statement_false`; `theorem8External_statement`, `Examples.theorem8External_statement_false`; `theorem8Fair_statement`, `theorem8Fair_of_c1`, `theorem8Fair_of_theorem4Runs`; `theorem8Runs_statement`, `theorem8Runs_of_c1`, `theorem8RunsUML` |
-| Corollary 3 (5.5) | Counterexample under `enqueue true` (`internalJoin` meets C1–C17; see Theorem 8). CORRECTED AND PROVED (external input, C6Strict for C6, fair UML runs). | `corollary3_statement`, `Examples.corollary3_statement_false`; `corollary3Fair_statement`, `corollary3Fair` |
-| Corollary 4 (5.5) | Counterexample (it has no constraints; `descendantAndAncestor` meets C1–C16 except C13). Still false with the hypotheses of Theorems 5 and 6 (`pendingCompletion`). CORRECTED AND PROVED (hypotheses of Theorems 5 and 6, fair UML runs, φ over the states of SC). | `corollary4_statement`, `Examples.corollary4_statement_false`; `corollary4Intended_statement`, `Examples.corollary4Intended_statement_false`; `corollary4Fair_statement`, `corollary4Fair` |
+| Result | What happens in the model | Proof or revision in `SC` |
+| --- | --- | --- |
+| Lemma 1 (§5.2) | `lemma1Chart` counts the root twice. It stays active throughout a step. | `mem_foldl_nextConfig` uses the last step that enters or leaves the state. `stepSequence_foldl` connects the fold to steps. |
+| Lemma 2 (§5.5) | Stuttering equivalence preserves PLTL-X formulas. | [`lemma2`](SC/Runs.lean) |
+| Theorem 1 (§5.2) | In `twiceTriggered`, a loop raises the same event twice. Even strict C6 fails to suffice in `internalInput`. | [`theorem1External`](SC/Theorem1.lean) fixes the external input and assumes a legal start and strict C6. `theorem1_of_quiet` covers charts that generate no events. |
+| Theorem 2 (§5.2) | In `twiceTriggered`, STATEMATE changes the component between two unstable valuations. Fixpoint cannot match both stability and state. | [`theorem2External`](SC/Theorem2.lean) compares component states. |
+| Theorem 3 (§5.3) | In `internalPair`, either event disables the other. With a [completion](#when-simultaneous-inputs-cannot-be-serialized), even external inputs can resist serialization. | [`theorem3External_of_c1`](SC/Theorem3.lean) |
+| Theorem 4 (§5.3) | In `twoEvents`, single-event STATEMATE cannot match stability. [A join](#when-simultaneous-inputs-cannot-be-serialized) separates runs even by state alone. | [`theorem4External_of_c1`, `theorem4Runs_of_c1`](SC/Theorem4.lean) |
+| Theorem 5 (§5.4) | Each single-event STATEMATE run has a matching UML run under either queue discipline. | [`theorem5`, `theorem5Fair`, `theorem5External`](SC/Theorem5.lean) |
+| Theorem 6 (§5.4) | In `pendingCompletion`, UML receives events forever. With fairness but without C10, `completionPreempted` still fails. | [`theorem6Fair`, `theorem6External`](SC/Theorem5.lean) |
+| Theorem 7 (§5.5) | [An internal input makes a join reachable only under STATEMATE.](#when-a-join-can-fire) | [`theorem7External`, `theorem7Runs`](SC/Theorem2.lean) |
+| Theorem 8 (§5.5) | In `internalJoin`, newly generated events preempt queued internal events. With external input, `pendingCompletion` fails independently of queue order. | [`theorem8Fair_of_c1`, `theorem8Runs_of_c1`](SC/Theorem8.lean). The UML-to-STATEMATE direction `theorem8RunsUML` holds without C1. |
+| Corollary 3 (§5.5) | `internalJoin` fails under the same queue discipline as Theorem 8. | [`corollary3Fair`](SC/Theorem8.lean) |
+| Corollary 4 (§5.5) | `descendantAndAncestor` fails without constraints. With the hypotheses of Theorems 5 and 6, `pendingCompletion` still fails. | [`corollary4Fair`](SC/Theorem5.lean) |
 
-Each counterexample chart is proved to satisfy `IsStatechart`
-(`*_isStatechart`), and each disproof discharges every hypothesis of the
-statement it refutes. `#guard`s near the end of `Examples.lean` check that
-the counterexample charts generate only events in E (the events some
-transition is triggered by), that the input of each witness reaction is
-in E, and that the input or queue of each witness run is in E at its
-first twelve valuations. That later valuations add no new event follows
-from how the runs are defined, as a comment there says; no check covers
-it. No witness lists an event twice in one →event move.
+### When simultaneous inputs cannot be serialized
 
-The open statements reduce as follows:
+[CompletionJoin](SC/CompletionJoin.lean) starts in a0, b0 and c0 in
+three parallel regions. A join on g requires a2, b1 and c1. The events
+e, f and g are external. Only the completion tc generates i.
 
-- `theorem3Cascade_statement` → `theorem3Split_statement`
-  (`theorem3Split_of_cascade`) → `theorem3External_statement`
-  (`theorem3External_of_split`). The one refutation known, `joinRace` (a
-  comment in `Examples.lean`), needs fork targets that are not consistent,
-  which Sect. 2.2.1 forbids.
-- `theorem4Runs_statement` → `theorem4External_statement`
-  (`theorem4External_of_runs`) and `theorem8Runs_statement`
-  (`theorem8Runs_of_theorem4Runs`).
-- `theorem8Runs_statement` → `theorem8Fair_statement`
-  (`theorem8Fair_of_runs`).
+| Region | First transition | Second transition |
+| --- | --- | --- |
+| A | te takes a0 to a1 on e | tc takes a1 to a2 without a trigger and raises i |
+| B | tf takes b0 to b1 on f | be takes b1 to b2 on e |
+| C | ti takes c0 to c1 on i | cf takes c1 to c2 on f |
+
+| Input | Steps | Active leaves before g | Does g fire the join? |
+| --- | --- | --- | --- |
+| {e, f} | {te, tf} {tc} {ti} | a2, b1, c1 | Yes |
+| e then f | {te} {tc} {ti} {cf, tf} | a2, b1, c2 | No |
+| f then e | {tf} {be, te} {tc} {ti} | a2, b2, c1 | No |
+
+The chart satisfies C2–C12 and strict C6. C12 orders e before f
+because tf enters the source of be. It misses the reverse dependency.
+Transition te enables tc by entering a1. Then tc raises i, and ti
+enters the source of cf. The definition of `MakesRelevant` follows
+trigger chains followed by completions. Here the trigger follows a
+completion.
+
+The [Go test](../semantics/v1/reconciled_join_test.go) checks the three
+traces. Lean proves more. `join_not_relevant` rules out **every finite
+sequence** of single-event reactions reaching all three source states
+together, regardless of list order. It implies `cannot_serialize`.
+In the infinite run `witness_isRun`, STATEMATE reaches x1 on g.
+`singleEvent_never` excludes x1 from every single-event run. The
+difference persists even when we ignore stability.
+
+These witnesses prove `theorem3External_statement_false` and
+`theorem4External_statement_false`. They also rule out the proposed
+intermediate claims `theorem3Split_statement`, `theorem3Cascade_statement`
+and `theorem4Runs_statement`.
+
+### When a join can fire
+
+[PriorityJoin](SC/Theorem7.lean) starts in two parallel regions at a1
+and b1. A join on g can take the machine to x1 only if a2 and b2 are
+active together. Two self-loops elsewhere in the chart generate i and j.
+The question is whether the environment may supply them too.
+
+| Transition | Source | Trigger | Target | Generates |
+| --- | --- | --- | --- | --- |
+| ti | a1 | i | a2 | k |
+| tj | b1 | j | b2 | l |
+| tk | b1 | k | b3 | |
+| tl | a1 | l | a3 | |
+| gi | b3 | e | b3 | i |
+| gj | a3 | f | a3 | j |
+| join | a2 and b2 | g | x1 | |
+
+Give STATEMATE {i, j}. It takes ti and tj together. When k and l arrive,
+both of their source states are inactive. The next input {g} fires the
+join. `witness_isRun` extends this trace to an infinite run.
+`witness_inputs` checks event membership and absence of duplicates at
+every position.
+
+Fixpoint must account for k and l in the step that generates them.
+The states b1 and b2 belong to a nested OR state B0 inside B.
+Transition tk leaves B0, so its scope B gives it priority over tj, whose
+scope is B0. A step containing ti and tj would enable tk and violate
+priority. Taking only one of ti and tj while the other source is active
+forces a move out of that source by maximality. The two possible first
+steps are {ti, tk} and {tj, tl}.
+
+Checking only those inputs would leave open whether some other fixpoint
+run reaches x1. `fixpoint_never` proves by induction that **every**
+fixpoint run satisfies G ¬in(x1). `fixpoint_run` supplies an infinite
+run, so the universal claim is nonvacuous. This formula observes a
+single state and distinguishes the two models.
+
+The chart satisfies C1–C6, even with strict C6. The example relies on
+allowing internal events in the input. `theorem7External` proves
+equivalence under the external-input restriction and strict C6.
+[The Go test](../semantics/v1/reconciled_join_test.go) replays the
+two inputs. The invariant is a result about Lean.
+
+### When one event suffices
+
+[SingleTrigger](SC/SingleTrigger.lean) is a sufficient condition proposed
+here. Check every pair of consistent external transitions. They must
+have the same trigger. Different regions can respond in parallel to
+one event. The condition leaves completions unrestricted.
+
+* `SingleTrigger.reaction` starts from a stable configuration and a
+  nonempty batch of external events. Some event in the batch gives
+  exactly the same sequence of steps and final configuration. Pick the
+  trigger of the first step, or any event for an empty step. Subsequent
+  steps depend only on the first step's result.
+* `SingleTrigger.run` matches every external-input STATEMATE run by a
+  single-event run. The configurations and stability agree at **every
+  position**, even along an infinite sequence of unstable steps. Every
+  event in the matching input belongs to the original input at that
+  position. The match may discard unused events.
+* `SingleTrigger.fair` adds `IsStatechart`, C8, C10 and C13–C17.
+  STATEMATE and fair UML then agree on all PLTL-X formulas over the
+  chart's states, including formulas that observe several regions at
+  once. This uses the external-input versions of Theorems 5 and 6.
+
+In [Batch.lean](Batch.lean) both regions take tick. The left region
+then takes a completion. Reset needs the resulting states a2 and b1.
+Run `lake env lean --run Lean/Batch.lean` to compare the deliveries.
+
+```text
+together   [[left, right], [finish]]
+one by one [[left, right], [finish], [reset]]
+one by one [[], [left, right], [finish]]
+```
+
+For {tick, reset}, keeping just tick gives the first trace. Delivering
+both events separately can also return to the start. The chart fails
+C1 and C12. Its repeating run witnesses that a2 and b1 occur together.
+The last proof transfers this observation to a fair UML run.
+
+### What remains open
+
+Does each external-input STATEMATE run have a matching fair UML run
+under the hypotheses of `theorem8Runs_statement`? The converse holds
+by `theorem8RunsUML`. Together the two directions would imply
+`theorem8Fair_statement` by `theorem8Fair_of_runs`.
+
+The reduction via `theorem4Runs_statement` assumes a claim refuted by
+`CompletionJoin`. Theorem 8 also requires C16. Under C4 and C16,
+a completion cannot trigger any transition of the chart
+([`C16.not_triggers`](SC/Constraints.lean)). In this example tc triggers ti.
+
+### Configurations
 
 In `Configuration.lean`, `defaultCompletion_statement` relates
 `State.defaultCompletion` to the inductive `InDefaultCompletion` (dcomp,
@@ -170,35 +375,24 @@ The corrected statements add:
 
 | Change | In | Rests on (Sect.) |
 |---|---|---|
-| No input from E_int (`∀ e ∈ input, e ∉ internalEvents chart`, `ExternalMove`, `UMLExternalMove`) | Theorems 1–4, 8, Corollary 3; the Theorem 7 variant | `theorem1Strict_statement_false`, `theorem3_statement_false`, `theorem8_statement_false`. The →event transitions take any events of E (3.2–3.4); the proofs of Theorems 1 and 3 take external events (5.2, 5.3). |
+| No input from E_int (`∀ e ∈ input, e ∉ internalEvents chart`, `ExternalMove`, `UMLExternalMove`) | Theorems 1–4, 7, 8 and Corollary 3 | `theorem1Strict_statement_false`, `theorem3_statement_false`, `theorem7_statement_false` and `theorem8_statement_false`. The →event transitions take any events of E (3.2–3.4); the proofs of Theorems 1 and 3 take external events (5.2, 5.3). |
 | `LegalConfiguration` of the start | Theorems 1, 3 | Steps are taken in a configuration (2.2.2), a maximal consistent set (2.1.2); `legalConfiguration_iff`. `theorem1_ii_fails_off_configurations` refutes (ii) from an illegal one. |
-| `C6Strict`, C6 without t1 ≠ t2 | Theorems 1–4, 8, Corollary 3; the Theorem 7 variant | `theorem1_statement_false`: `twiceTriggered` meets C6 but not C6Strict. Theorem 8 omits C6; its proof uses Theorem 4, which assumes it. |
+| `C6Strict`, C6 without t1 ≠ t2 | Theorems 1–4, 7, 8 and Corollary 3 | `theorem1_statement_false`: `twiceTriggered` meets C6 but not C6Strict. Theorem 8 omits C6; its proof uses Theorem 4, which assumes it. |
 | `ComponentRelation X`, R_X without the stability conjunct | Theorems 2, 4 | `theorem2_statement_false`, `theorem4_statement_false` |
 | Fair UML runs (`UMLFair`, `FairModels`): infinitely many steps | Theorems 6, 8, Corollaries 3, 4 | `theorem6_statement_false`, `theorem8External_statement_false`, `corollary4Intended_statement_false`: a UML run receives events forever and never takes a pending step (3.4). Corollary 3 takes it from Theorem 8, from which the paper derives it (5.5). |
 | C10 | Theorem 6 | `theorem6FairPrinted_statement_false`; the paper's proof says C10 is not needed (5.4) |
 | Hypotheses of Theorems 5 and 6; φ over the states of SC | Corollary 4 | `corollary4_statement_false`; the paper derives it from Theorems 5 and 6 and writes φ(SC) (5.5) |
 
-C1 (no completion transitions) is added only in the `*_of_c1` theorems.
-For charts without completion transitions, `theorem3External_of_c1`,
-`theorem4External_of_c1` and `theorem8Fair_of_c1` prove the open
-corrected statements of Theorems 3, 4 and 8 (`theorem3External_statement`,
-`theorem4External_statement`, `theorem8Fair_statement`), and
-`theorem4Runs_of_c1` and `theorem8Runs_of_c1` the per-run statements
-`theorem4Runs_statement` and `theorem8Runs_statement`.
+C1 excludes completion transitions. The results with suffix `_of_c1`
+add this assumption to the external-input versions of Theorems 3 and 4
+and to the fair-run version of Theorem 8. The changes above still apply.
 
 ## Paper and Go
 
-`Reactions.lean` gives executable `runFixpoint`, `runStatemate`,
-`runSingleEvent` and `runUML`, written after `runFixpoint`,
-`runStatemateReaction`, `runSingleEventStatemate` and `runUML` in
-`semantics/v1/reconciled.go`. Each reaction `runFixpoint` returns for
-nonempty input is a fixpoint reaction (`runFixpoint_sound`). Each
-reaction the other three return that is not marked `diverged` (cut off
-by the fuel bound or by a repeated valuation) is a reaction of its
-semantics (`runStatemate_sound`, `runSingleEvent_sound`,
-`runUML_sound`). `runFixpoint` and `runStatemate` sort and deduplicate
-the input first. `Examples.lean` replays charts from the Go tests with
-`#guard`.
+[The comparison suite](PROFILES.md) pairs the four Lean evaluators with
+the reaction enumerator in [semantics/v1](../semantics/v1/reconciled.go).
+The comparison covers a restricted chart syntax. The [Go execution
+runtime](../FORMAL_SEMANTICS.md) uses different rules.
 
 Differences between the paper, Go (`semantics/v1`) and this model:
 
@@ -243,21 +437,27 @@ Go's `C17`.
 The evaluator shares the reachable intermediate nodes at each depth.
 `row_eq` proves by induction that the computed predicate and list agree
 with the specification. `transGen_iff_reachable` justifies the finite
-bound. For C12, `precEdges_eq` in [Constraints.lean](SC/Constraints.lean)
-shows that membership in the precomputed edge list decides `precIn`.
+bound. For C12, [Constraints.lean](SC/Constraints.lean) filters candidate
+transitions by trigger before searching paths. Every edge of
+`completionTouchedBy` ends at a completion transition, so the search
+needs only those vertices. Both optimizations have equivalence proofs.
+`precEdges_eq` shows that membership in the precomputed edge list
+decides `precIn`.
 
 ## Trust base
 
-The audited theorems use at most `propext`, `Classical.choice` and
-`Quot.sound`. The sources contain no
-`sorry`, `admit`, `axiom`, `native_decide`, `bv_decide`, `implemented_by`
-or `@[extern]`. `decide +kernel` in `Examples.lean` reduces in the kernel
-and adds no axioms. The `#guard` checks run in the interpreter; no theorem
-depends on them.
+[SCTests.lean](SCTests.lean) checks the axiom dependencies of declarations
+from the `SC` modules, including private proofs. The allowed axioms are
+`propext`, `Classical.choice` and `Quot.sound`. It also checks the types
+and axiom lists of selected results. `decide +kernel` reduces in the
+kernel. The `#guard` checks run in the interpreter and supply no proofs.
 
-To check a declaration:
+Inspect a declaration directly from the repository root.
 
-    printf 'import SC\n#print axioms SC.theorem5\n' | lake env lean --stdin
+```sh
+printf 'import SC\n#print axioms SC.runStatemate_complete\n' | lake env lean --stdin
+```
 
-The kernel does not check that the definitions say what the paper says.
-The comment on each printed statement cites its section.
+Kernel replay checks the proofs against the definitions. Whether these
+definitions capture a reading of the paper is a separate question.
+The comments on the statements cite the relevant sections.
