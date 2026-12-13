@@ -23,18 +23,7 @@ def chart : Chart :=
       orState "C" "c0" [leaf "c0", leaf "c1", leaf "c2"]], leaf "x1"],
     [te, tc, tf, be, ti, cf, join]⟩
 
-theorem wellFormed : IsStatechart chart where
-  unique := by
-    simp [chart, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp, forall_and]
-  orDefaults := by
-    simp [chart, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [chart, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem wellFormed : IsStatechart chart := by decide
 
 theorem constraints : ConstraintsC2C12 chart :=
   ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,

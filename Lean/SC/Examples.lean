@@ -1,4 +1,4 @@
-import SC.Coincidence
+import SC.WellFormed
 
 namespace SC.Examples
 
@@ -270,17 +270,7 @@ def manyCandidates : Chart :=
 def lemma1Chart : Chart :=
   ⟨orState "__root__" "P" [orState "P" "A" [leaf "A", leaf "B"], leaf "C"], [tr "t" "A" "e" "B"]⟩
 
-theorem lemma1Chart_isStatechart : IsStatechart lemma1Chart where
-  unique := by simp [lemma1Chart, orState, leaf, uniqueLabels_mk, hasLabel_mk]
-  orDefaults := by
-    simp [lemma1Chart, orState, leaf, allOrStatesHaveDefault_mk, State.hasOrDefault,
-      State.childLabels]
-  leaves := by simp [lemma1Chart, orState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem lemma1Chart_isStatechart : IsStatechart lemma1Chart := by decide
 
 theorem lemma1_statement_false : ¬ lemma1_statement := by
   intro h
@@ -295,17 +285,7 @@ theorem lemma1_statement_false : ¬ lemma1_statement := by
 -- inconsistent. UML prefers idle, the transition with the innermost
 -- source, and enters Idle after the first CANCEL.
 
-theorem descendantAndAncestor_isStatechart : IsStatechart descendantAndAncestor where
-  unique := by simp [descendantAndAncestor, orState, leaf, uniqueLabels_mk, hasLabel_mk]
-  orDefaults := by
-    simp [descendantAndAncestor, orState, leaf, allOrStatesHaveDefault_mk, State.hasOrDefault,
-      State.childLabels]
-  leaves := by simp [descendantAndAncestor, orState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem descendantAndAncestor_isStatechart : IsStatechart descendantAndAncestor := by decide
 
 -- G ¬in(Idle), written ¬(true U in(Idle)).
 def neverIdle : Formula :=
@@ -447,19 +427,7 @@ def twiceTriggered : Chart :=
     [tr "a" "a1" "e" "a2" ["p"], tr "b" "b1" "e" "b2" ["q"], tr "v" "w1" "p" "w1" ["i"],
       tr "c" "c1" "q" "c2" ["p"], tr "t" "s0" "i" "s", tr "u" "s" "i" "s2"]⟩
 
-theorem twiceTriggered_isStatechart : IsStatechart twiceTriggered where
-  unique := by
-    simp [twiceTriggered, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp,
-      forall_and]
-  orDefaults := by
-    simp [twiceTriggered, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [twiceTriggered, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem twiceTriggered_isStatechart : IsStatechart twiceTriggered := by decide
 
 theorem twiceTriggered_constraints : ConstraintsC1C6 twiceTriggered :=
   ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩
@@ -534,19 +502,7 @@ def internalInput : Chart :=
     [tr "x" "a1" "i" "a2" ["p"], tr "w" "a1" "i" "a1" ["r"], tr "y" "b1" "r" "c2",
       tr "z" "c2" "p" "c3"]⟩
 
-theorem internalInput_isStatechart : IsStatechart internalInput where
-  unique := by
-    simp [internalInput, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp,
-      forall_and]
-  orDefaults := by
-    simp [internalInput, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [internalInput, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem internalInput_isStatechart : IsStatechart internalInput := by decide
 
 #guard ((runStatemate internalInput internalInput.initial ["i", "r"]).map
     (fun r => stepLabels r.steps)).contains [["x", "y"], ["z"]]
@@ -605,19 +561,7 @@ def illegalConfigChart : Chart :=
       orState "R2" "w1" [leaf "w1", leaf "w2"]]],
     [tr "t" "x" "e" "x2", tr "t2" "y" "i" "z", tr "w" "w1" "e" "w2" ["i"]]⟩
 
-theorem illegalConfigChart_isStatechart : IsStatechart illegalConfigChart where
-  unique := by
-    simp [illegalConfigChart, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp,
-      forall_and]
-  orDefaults := by
-    simp [illegalConfigChart, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [illegalConfigChart, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem illegalConfigChart_isStatechart : IsStatechart illegalConfigChart := by decide
 
 private def illegalConfig : List String :=
   normalizeLabels ["__root__", "par", "R1", "P", "x", "y", "R2", "w1"]
@@ -698,19 +642,7 @@ def internalPair : Chart :=
     [tr "ti" "a1" "i" "a2" ["k"], tr "tj" "b1" "j" "b2" ["l"], tr "tk" "b1" "k" "b3",
       tr "tl" "a1" "l" "a3", tr "gi" "b4" "e" "b4" ["i"], tr "gj" "a4" "f" "a4" ["j"]]⟩
 
-theorem internalPair_isStatechart : IsStatechart internalPair where
-  unique := by
-    simp [internalPair, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp,
-      forall_and]
-  orDefaults := by
-    simp [internalPair, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [internalPair, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem internalPair_isStatechart : IsStatechart internalPair := by decide
 
 theorem internalPair_constraints : ConstraintsC2C12 internalPair :=
   ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
@@ -1074,18 +1006,7 @@ def twoEvents : Chart :=
       orState "RC" "c1" [leaf "c1", leaf "c2"]]],
     [tr "t1" "a1" "e1" "a2", tr "t2" "b1" "e2" "b2" ["f"], tr "t3" "c1" "f" "c2"]⟩
 
-theorem twoEvents_isStatechart : IsStatechart twoEvents where
-  unique := by
-    simp [twoEvents, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp, forall_and]
-  orDefaults := by
-    simp [twoEvents, orState, andState, leaf, allOrStatesHaveDefault_mk, State.hasOrDefault,
-      State.childLabels]
-  leaves := by simp [twoEvents, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem twoEvents_isStatechart : IsStatechart twoEvents := by decide
 
 theorem twoEvents_constraints : ConstraintsC2C12 twoEvents :=
   ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
@@ -1227,19 +1148,7 @@ def internalJoin : Chart :=
       tr "tl" "a1" "l" "a3", tr "gi" "b4" "e" "b4" ["i"], tr "gj" "a4" "f" "a4" ["j"],
       ⟨"join", ["a2", "b2"], ["x1"], some "g", []⟩]⟩
 
-theorem internalJoin_isStatechart : IsStatechart internalJoin where
-  unique := by
-    simp [internalJoin, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp,
-      forall_and]
-  orDefaults := by
-    simp [internalJoin, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [internalJoin, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem internalJoin_isStatechart : IsStatechart internalJoin := by decide
 
 #guard ((runStatemate internalJoin internalJoin.initial ["i", "j"]).map
     (fun r => stepLabels r.steps)) = [[["ti", "tj"], []]]
@@ -1554,17 +1463,7 @@ theorem not_stutteringEquivalent_of_unmatched' {α β : Type} {R : α -> β -> P
 def pendingCompletion : Chart :=
   ⟨orState "__root__" "a" [leaf "a", leaf "b"], [completion "tc" "a" "b", tr "tx" "b" "x" "a"]⟩
 
-theorem pendingCompletion_isStatechart : IsStatechart pendingCompletion where
-  unique := by simp [pendingCompletion, orState, leaf, uniqueLabels_mk, hasLabel_mk]
-  orDefaults := by
-    simp [pendingCompletion, orState, leaf, allOrStatesHaveDefault_mk, State.hasOrDefault,
-      State.childLabels]
-  leaves := by simp [pendingCompletion, orState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem pendingCompletion_isStatechart : IsStatechart pendingCompletion := by decide
 
 private def pendingTc : Transition := completion "tc" "a" "b"
 
@@ -1682,19 +1581,7 @@ def completionPreempted : Chart :=
       leaf "Q"],
     [⟨"t0", ["S0"], ["P"], some "e", ["x"]⟩, completion "tc" "p1" "p2", tr "ti" "q1" "x" "Q"]⟩
 
-theorem completionPreempted_isStatechart : IsStatechart completionPreempted where
-  unique := by
-    simp [completionPreempted, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk, or_imp,
-      forall_and]
-  orDefaults := by
-    simp [completionPreempted, orState, andState, leaf, allOrStatesHaveDefault_mk,
-      State.hasOrDefault, State.childLabels]
-  leaves := by simp [completionPreempted, orState, andState, leaf, basicLeaves_mk]
-  rootOr := rfl
-  sources := by decide
-  targets := by decide
-  consistentSources := by decide
-  consistentTargets := by decide
+theorem completionPreempted_isStatechart : IsStatechart completionPreempted := by decide
 
 #guard violatedConstraints completionPreempted true = [.c1, .c4, .c5, .c10]
 

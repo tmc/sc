@@ -26,8 +26,24 @@ private def parallel : State :=
 private def left : Transition := ⟨"l", ["P", "a"], ["B"], some "e", []⟩
 private def right : Transition := ⟨"r", ["P", "b"], ["C"], some "e", []⟩
 
-example : UniqueLabels parallel := by
-  simp [parallel, orState, andState, leaf, uniqueLabels_mk, hasLabel_mk]
+example : IsStatechart ⟨parallel, [left, right]⟩ := by decide
+
+-- Violations deep in the tree or across branches must reach the root.
+example : ¬ IsStatechart ⟨andState "P" [leaf "a", leaf "b"], []⟩ := by decide
+example : ¬ IsStatechart ⟨orState "r" "a" [orState "a" "b" [leaf "c"]], []⟩ := by decide
+example : ¬ IsStatechart ⟨orState "r" "a" [leaf "a", leaf "r"], []⟩ := by decide
+example : ¬ IsStatechart ⟨orState "r" "a"
+    [orState "a" "x" [leaf "x"], orState "b" "x" [leaf "x"]], []⟩ := by decide
+example : ¬ IsStatechart ⟨orState "r" "a" [{ leaf "a" with children := [leaf "b"] }], []⟩ :=
+  by decide
+
+-- A source or target set must be nonempty, in the chart and consistent.
+example : ¬ IsStatechart ⟨parallel, [{ left with sources := [] }]⟩ := by decide
+example : ¬ IsStatechart ⟨parallel, [{ left with targets := [] }]⟩ := by decide
+example : ¬ IsStatechart ⟨parallel, [{ left with sources := ["missing"] }]⟩ := by decide
+example : ¬ IsStatechart ⟨parallel, [{ left with targets := ["missing"] }]⟩ := by decide
+example : ¬ IsStatechart ⟨parallel, [{ left with sources := ["B", "C"] }]⟩ := by decide
+example : ¬ IsStatechart ⟨parallel, [{ left with targets := ["B", "C"] }]⟩ := by decide
 
 example : LegalConfiguration parallel parallel.initialConfiguration := by decide
 example : higherPriorityBySourceNesting parallel left right ∧
