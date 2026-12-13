@@ -90,7 +90,9 @@ and [input assumptions](Lean/README.md#input).
 
 ## Check a change
 
-Run `make test` for both languages and the comparison suite.
+Run `make` or `make test` for both languages and the comparison suite.
+Use `make generate` to regenerate the protocol buffer bindings and
+schema reference.
 
 | Command | Requires | Checks |
 | --- | --- | --- |
