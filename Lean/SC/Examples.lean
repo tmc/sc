@@ -989,8 +989,7 @@ def idleTail (event : String) (config : List String) (n : Nat) : Valuation :=
 
 -- A Statemate run stays in a stable configuration by reacting to an
 -- event that enables no transition there. The runs below take it from
--- E, the events that trigger transitions (Sect. 2), so that they are
--- runs of the paper's STSs.
+-- E, the events that trigger transitions (Sect. 2).
 theorem idleTail_move {chart : Chart} {event : String} {config : List String}
     (hs : StatemateStable chart ⟨config, []⟩)
     (hstep : IsStep chart SemanticsVariant.statemate config [event] [])
@@ -1821,23 +1820,53 @@ theorem theorem6FairPrinted_statement_false : ¬ theorem6FairPrinted_statement :
 def events (chart : Chart) : List String :=
   chart.transitions.filterMap Transition.event
 
--- The witness charts generate only events in E, and the witness runs and
--- reactions take their input from E, so that they are runs of the
--- paper's STSs. After its first twelve valuations a run takes no event
--- it has not taken before.
-#guard [lemma1Chart, descendantAndAncestor, twiceTriggered, internalInput, illegalConfigChart,
-  internalPair, twoEvents, internalJoin, pendingCompletion, completionPreempted].all
-  fun chart => (internalEvents chart).all (events chart).contains
-#guard ["e"].all (events lemma1Chart).contains && ["e"].all (events twiceTriggered).contains &&
-  ["i", "r"].all (events internalInput).contains &&
-  ["e"].all (events illegalConfigChart).contains && ["i", "j"].all (events internalPair).contains
-#guard (List.range 12).all fun n =>
-  (umlIdleRun n).queue.all (events descendantAndAncestor).contains &&
-    (twiceRun n).input.all (events twiceTriggered).contains &&
-    (twoRun n).input.all (events twoEvents).contains &&
-    (joinRun n).input.all (events internalJoin).contains &&
-    (pendingRun n).queue.all (events pendingCompletion).contains &&
-    (preemptRun n).queue.all (events completionPreempted).contains
+-- Each generated event has a trigger in the chart (E_int ⊆ E).
+example : ∀ c ∈ [lemma1Chart, descendantAndAncestor, twiceTriggered, internalInput,
+    illegalConfigChart, internalPair, twoEvents, internalJoin, pendingCompletion,
+    completionPreempted], ∀ e ∈ internalEvents c, e ∈ events c := by decide +kernel
+
+-- The witness reactions and every position of the STATEMATE runs use
+-- sets of events from E, including the generated inputs between steps.
+private abbrev InputSet (chart : Chart) (xs : List String) : Prop :=
+  xs.Nodup ∧ ∀ e ∈ xs, e ∈ events chart
+
+example : InputSet lemma1Chart ["e"] ∧ InputSet twiceTriggered ["e"] ∧
+    InputSet internalInput ["i", "r"] ∧ InputSet illegalConfigChart ["e"] ∧
+    InputSet internalPair ["i", "j"] := by decide
+
+example (n : Nat) : InputSet twiceTriggered (twiceRun n).input := by
+  match n with
+  | 0 | 1 | 2 | 3 | 4 => decide +kernel
+  | n + 5 => rw [twiceRun_tail, idleTail]; split <;> decide
+
+example (n : Nat) : InputSet twoEvents (twoRun n).input := by
+  match n with
+  | 0 | 1 | 2 => decide
+  | n + 3 => rw [twoRun_tail, idleTail]; split <;> decide
+
+example (n : Nat) : InputSet internalJoin (joinRun n).input := by
+  match n with
+  | 0 | 1 | 2 | 3 | 4 => decide
+  | n + 5 => rw [joinRun, idleTail]; split <;> decide
+
+-- UML queues can contain the same event from several deliveries.
+example (n : Nat) : ∀ e ∈ (umlIdleRun n).queue, e ∈ events descendantAndAncestor := by
+  match n with
+  | 0 | 1 => decide
+  | n + 2 =>
+    intro e he
+    rw [List.eq_of_mem_replicate he]
+    decide
+
+example (n : Nat) : ∀ e ∈ (pendingRun n).queue, e ∈ events pendingCompletion := by
+  intro e he
+  rw [List.eq_of_mem_replicate he]
+  decide
+
+example (n : Nat) : ∀ e ∈ (preemptRun n).queue, e ∈ events completionPreempted := by
+  match n with
+  | 0 | 1 | 2 | 3 => decide
+  | n + 4 => rw [preemptRun_tail]; split <;> decide
 
 -- IsStatechart.leaves rules out basic states with children (Sect. 2.1).
 -- Before it did, the chart basicWithRegions
