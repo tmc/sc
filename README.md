@@ -45,6 +45,9 @@ encode the paper's full operational distinctions.
 For the paper semantics engine, internally generated events are represented by
 transition actions whose labels begin with `raise:`, `emit:`, or `send:`.
 
+See the [Lean formalization](Lean/README.md) for proofs and counterexamples
+and [Comparing Go and Lean](Lean/PROFILES.md) to reproduce the tests.
+
 ## Documentation
 
 Comprehensive documentation is available in the [docs/statecharts/v1/statecharts.md](./docs/statecharts/v1/statecharts.md) file, providing a formal specification of the Statecharts model, its components, and their semantics.

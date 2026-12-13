@@ -8,7 +8,8 @@ ways of scheduling the same transitions preserve what a component observes?
 [Coincidence.lean](SC/Coincidence.lean) records the propositions as
 `*_statement`. Lemma 2 is proved directly in [Runs.lean](SC/Runs.lean).
 [Examples.lean](SC/Examples.lean) preserves counterexamples separately
-from the proofs under revised hypotheses.
+from the proofs under revised hypotheses. See [Comparing Go and Lean](PROFILES.md)
+for the executable comparison and its limits.
 
 ## Build
 
