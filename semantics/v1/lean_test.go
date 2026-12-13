@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,21 +27,29 @@ type leanProcess struct {
 	out   *json.Decoder
 }
 
-func startLean(t *testing.T) *leanProcess {
-	t.Helper()
+// Build once per test binary. Each test still gets its own process.
+var leanBinary = sync.OnceValues(func() (string, error) {
 	dir, err := filepath.Abs("../..")
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "lake", "build", "scdiff")
 	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("lake build scdiff: %v\n%s", err, out)
+		return "", fmt.Errorf("lake build scdiff: %w\n%s", err, out)
 	}
-	p := &leanProcess{}
-	p.cmd = exec.CommandContext(t.Context(), filepath.Join(dir, ".lake/build/bin/scdiff"))
+	return filepath.Join(dir, ".lake/build/bin/scdiff"), nil
+})
+
+func startLean(t *testing.T) *leanProcess {
+	t.Helper()
+	bin, err := leanBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &leanProcess{cmd: exec.CommandContext(t.Context(), bin)}
 	p.cmd.Stderr = os.Stderr
 	p.stdin, err = p.cmd.StdinPipe()
 	if err != nil {
@@ -206,6 +215,7 @@ func (p *leanProcess) call(t *testing.T, r leanRequest, result any) {
 		}
 	case <-time.After(15 * time.Second):
 		p.cmd.Process.Kill()
+		<-done // Wait for the decoder before the next subtest can use it.
 		t.Fatalf("Lean %s timed out", r.Op)
 	}
 	if a.Error != "" {
