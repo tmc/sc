@@ -27,6 +27,11 @@ MUTATIONS = [
     ("go-uml-priority", "semantics/v1/reconciled.go",
      "return e.sourcesNestedInside(left, right)",
      "return e.higherPriority(left, right, SemanticsStatemate)", "TestLeanPriority"),
+    ("go-completion-event", "semantics/v1/reconciled.go",
+     "for _, event := range generatedEventsForTransition(transition) {",
+     'if transition.Event == "" { continue }\n\t\t'
+     "for _, event := range generatedEventsForTransition(transition) {",
+     "TestLeanReactions"),
     ("go-C6-self", "semantics/v1/reconciled_constraints.go",
      "for _, right := range a.transitions[i:] {",
      "for _, right := range a.transitions[i+1:] {", "TestLeanConstraints"),
