@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "Please cite the revision you used, including the commit hash."
+title: Statecharts
+type: software
+authors:
+  - given-names: Travis
+    family-names: Cline
+repository-code: https://github.com/tmc/sc
+license: MIT
