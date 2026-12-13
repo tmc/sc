@@ -10,3 +10,8 @@ lean_lib SC where
 lean_exe scdiff where
   srcDir := "Lean"
   root := `Diff
+
+@[test_driver]
+lean_lib SCTests where
+  srcDir := "Lean"
+  roots := #[`SCTests, `TrafficLight]

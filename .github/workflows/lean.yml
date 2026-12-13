@@ -1,0 +1,37 @@
+name: Lean
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          build: "true"
+          test: "true"
+          use-github-cache: "false"
+          leanchecker: "true"
+          leanchecker-args: "SC"
+
+  agreement:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          build-args: scdiff
+          build: "true"
+          test: "false"
+          use-github-cache: "false"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -tags lean ./semantics/v1 -run '^TestLean' -count=1
