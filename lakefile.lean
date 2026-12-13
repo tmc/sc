@@ -1,7 +1,7 @@
 import Lake
 open Lake DSL
 
-package scFormal where
+package SC where
 
 @[default_target]
 lean_lib SC where
