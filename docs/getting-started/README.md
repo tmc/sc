@@ -1,24 +1,59 @@
 # Run a statechart
 
-From the repository root, use Go 1.24 or later to validate the
-[traffic light](../../testdata/traffic_light.json) and send two timer events.
+A traffic light has three possible colors. Green is the initial color.
+Each `TIMER` event advances it by one position.
+
+```text
+green → yellow → red → green
+```
+
+Try either route from the repository root. Both print the root and the
+active color after two timer events.
+
+## Lean
+
+With [Elan](https://lean-lang.org/install/) installed, build the reaction
+model and run the [example](../../Lean/TrafficLight.lean).
+
+```sh
+lake build SC.Completeness
+lake env lean --run Lean/TrafficLight.lean
+```
+
+`tick` calls `runStatemate` with a single event. It returns a list because a
+chart can have several possible reactions. Here `first_tick` proves the
+evaluator returns exactly one result. By `runStatemate_sound`, that
+result is a legal reaction. Could the evaluator have missed another one?
+`first_tick_unique` uses `runStatemate_complete` to prove that every
+legal first reaction takes the same step and ends at yellow.
+
+Try changing the first transition to go directly from green to red.
+Lean rejects the old proof about yellow. Restore the transition and
+run `lake test` to check the [library](../../Lean/README.md).
+
+## Go
+
+With Go 1.24 or later, validate the [JSON chart](../../testdata/traffic_light.json)
+and run it with the command-line machine.
 
 ```sh
 go run ./cmd/sc validate testdata/traffic_light.json
 go run ./cmd/sc step -e TIMER -e TIMER testdata/traffic_light.json
 ```
 
-Validation prints `VALID`. The light starts at `green`, moves to `yellow`
-on the first event, and reaches `red` on the second. The step command
-prints the active states, including the root.
+Validation prints `VALID`. The step command prints the active states.
 
 ```text
 __root__
 red
 ```
 
-Add a third `-e TIMER` before the filename to return to `green`.
+Add a third `-e TIMER` before the filename to return to green.
 
-See the [Go examples](../../semantics/v1/examples) for hierarchical and
-parallel charts and the [execution rules](../../FORMAL_SEMANTICS.md)
-for how the machine selects transitions.
+## Why two inputs?
+
+STATEMATE treats a single input as a set of events. Two copies of
+`TIMER` in one set count once. Two calls to `tick` give two reactions.
+The CLI processes each `-e` as a separate event under the
+[runtime rules](../../FORMAL_SEMANTICS.md). The [comparison suite](../../Lean/PROFILES.md)
+uses the Go reaction enumerator for a closer comparison of the four models.

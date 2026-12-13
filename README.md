@@ -1,121 +1,106 @@
-# Statecharts: A Formal Model for Reactive Systems
+# Statecharts
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/tmc/sc.svg)](https://pkg.go.dev/github.com/tmc/sc)
+[Lean library](Lean/README.md) · [Go packages](https://pkg.go.dev/github.com/tmc/sc) · [Run a chart](docs/getting-started/README.md) · [References](CITATIONS.md)
 
-## Abstract
+Can two machines start in the same states, receive the same events, and
+finish in different states? A statechart specifies a hierarchy and a set
+of transitions. The execution rules decide which transitions can happen
+together and when a new event becomes visible.
 
-This repository presents an implementation of the Statecharts formalism, originally introduced by David Harel (1987). Statecharts provide a visual language for the specification and design of complex reactive systems, extending conventional state-transition diagrams with well-defined semantics for hierarchy, concurrency, and communication.
+This repository studies four sets of rules from
+[Rik Eshuis, *Reconciling statechart semantics*](https://doi.org/10.1016/j.scico.2008.09.001).
+The Lean library defines reactions, computes examples, and proves results
+about the model. The Go library enumerates reactions and provides a
+separate runtime for executing charts.
 
-The implementation provides a language-neutral formal model that supports the rigorous development, analysis, and execution of statechart-based systems. By offering standardized type definitions and operational semantics, this library facilitates the construction of provably correct reactive systems across different programming languages.
+## Try it
 
-## Theoretical Foundation
+Both examples start at green, take one timer event to yellow and another
+to red. Run either from the repository root.
 
-Statecharts extend classical finite state machines with three key concepts:
+### Lean
 
-1. **Hierarchy** - States can be nested within other states, creating a hierarchical structure that enables abstraction and refinement.
-2. **Orthogonality** - System components can operate concurrently through orthogonal (parallel) states, allowing the decomposition of complex behaviors.
-3. **Communication** - Events can trigger transitions and broadcast to other parts of the system, enabling coordination between components.
+Install [Elan](https://lean-lang.org/install/) and use the pinned toolchain.
+The library needs only Lean and its bundled libraries.
 
-The formal semantics of Statecharts in this implementation follow the reconciled definitions presented in academic literature, particularly von der Beeck's comparison of statechart variants (1994), Harel and Naamad's operational semantics (1996), and Eshuis' "Reconciling statechart semantics" (2009).
+```sh
+lake build
+lake test
+lake env lean --run Lean/TrafficLight.lean
+```
 
-## Features
-
-- Formal type definitions for statecharts, states, events, transitions, and configurations
-- Rigorous implementation of operational semantics for state transitions and event processing
-- Precise handling of state configurations and hierarchical state relationships
-- Validation rules ensuring well-formed statechart models
-- Explicit execution models for the paper semantics:
-  - fixpoint
-  - Statemate
-  - single-event Statemate
-  - UML
-- Extensible architecture supporting theoretical extensions and domain-specific adaptations
-
-## Paper Semantics
-
-The `semantics/v1` package now includes an explicit engine for the four
-execution models compared in Eshuis' paper. Use `Statechart.Reactions(...)` or
-`Statechart.ReactionsWithOptions(...)` to evaluate a chart under those
-semantics and enumerate the possible reactions.
-
-This is distinct from the package's older `MachineWrapper` and `EventProcessor`
-helpers, which remain useful as runtime utilities but do not by themselves
-encode the paper's full operational distinctions.
-
-For the paper semantics engine, internally generated events are represented by
-transition actions whose labels begin with `raise:`, `emit:`, or `send:`.
-
-See the [Lean formalization](Lean/README.md) for proofs and counterexamples
-and [Comparing Go and Lean](Lean/PROFILES.md) to reproduce the tests.
-
-## Documentation
-
-Comprehensive documentation is available in the [docs/statecharts/v1/statecharts.md](./docs/statecharts/v1/statecharts.md) file, providing a formal specification of the Statecharts model, its components, and their semantics.
-
-## Formal Specification
-
-The formal specification of the Statecharts model is defined using Protocol Buffers. The canonical definitions can be found in:
-
-- [proto/statecharts/v1/statecharts.proto](./proto/statecharts/v1/statecharts.proto) - Core type definitions
-- [proto/statecharts/v1/statechart_service.proto](./proto/statecharts/v1/statechart_service.proto) - Service interface definitions
-- [proto/validation/v1/validator.proto](./proto/validation/v1/validator.proto) - Formal validation rules
-
-## Usage
-
-To utilize this Statecharts implementation in research or application development, clone the repository or include it as a dependency in your project. The library provides a foundation for formal verification, model checking, and execution of reactive system specifications.
+[TrafficLight.lean](Lean/TrafficLight.lean) computes both reactions. It
+also proves that a first reaction exists and that **every** first
+reaction turns the light yellow. The proofs use the [correspondence
+between the evaluator and the rules](Lean/README.md#executable-reactions).
+Start with `import SC.Reactions` to run your own chart or `import SC` for
+the full library. For a chart with parallel regions, [Batch.lean](Lean/Batch.lean)
+shows [when one event suffices](Lean/README.md#when-one-event-suffices)
+to reproduce the effect of a whole batch.
 
 ### Go
 
-The primary implementation is available in Go:
+With Go 1.24 or later, validate and step the
+[same chart](testdata/traffic_light.json).
 
-```go
-import "github.com/tmc/sc"
-
-// Create a statechart definition
-statechart := &sc.Statechart{
-    RootState: &sc.State{
-        Label: "root",
-        Children: []*sc.State{
-            {
-                Label:     "off",
-                Type:      sc.StateTypeBasic,
-                IsInitial: true,
-            },
-            {
-                Label: "on",
-                Type:  sc.StateTypeBasic,
-            },
-        },
-    },
-}
+```sh
+go run ./cmd/sc validate testdata/traffic_light.json
+go run ./cmd/sc step -e TIMER -e TIMER testdata/traffic_light.json
 ```
 
-## Contributing
+The Lean program and the Go step command both print the active states.
 
-Contributions to the theoretical foundation or implementation of Statecharts are welcomed. Please adhere to rigorous academic standards when proposing modifications or extensions to the model.
-
-## Citations
-
-When referencing this implementation in academic work, please cite:
-
-```bibtex
-@misc{tmc2023statecharts,
-  author       = {TMC},
-  title        = {Statecharts: A Formal Implementation of Harel Statecharts},
-  year         = {2023},
-  publisher    = {GitHub},
-  journal      = {GitHub Repository},
-  howpublished = {\url{https://github.com/tmc/sc}}
-}
+```text
+__root__
+red
 ```
 
-## References
+## Compare the rules
 
-- Harel, D. (1987). Statecharts: A visual formalism for complex systems. *Science of Computer Programming, 8(3)*, 231-274.
-- von der Beeck, M. (1994). A comparison of statecharts variants. In *Formal Techniques in Real-Time and Fault-Tolerant Systems*, 128-148.
-- Harel, D., & Naamad, A. (1996). The STATEMATE semantics of statecharts. *ACM Transactions on Software Engineering and Methodology, 5(4)*, 293-333.
-- Harel, D., & Politi, M. (1998). *Modeling Reactive Systems with Statecharts: The STATEMATE Approach*. McGraw-Hill.
+In [Figure 1](Lean/SC/Examples.lean), two external events enable
+transitions in separate regions. One transition raises an internal
+event that enables a third transition. All four models reach the same
+configuration, but the steps differ.
 
-## License
+| Model | What happens to the three transitions |
+| --- | --- |
+| Fixpoint | All three fire in one step. |
+| STATEMATE | The two external triggers fire together. The internal event triggers the next step. |
+| Single-event STATEMATE | Each external event starts a separate reaction. Either order is possible. |
+| UML | The queue delivers one event at a time. With internal priority, the raised event goes to the front. |
 
-This implementation of the Statecharts formalism is available under the [MIT License](LICENSE).
+A [seven-transition example](Lean/README.md#when-a-join-can-fire)
+separates the final states. STATEMATE reaches a join that no fixpoint
+run can take. The difference depends on which events the environment can
+supply. In a [second example](Lean/README.md#when-simultaneous-inputs-cannot-be-serialized),
+two external events together put all three sources of a join in place.
+No sequence of single events can do that. See the [results](Lean/README.md#results)
+and [input assumptions](Lean/README.md#input).
+
+| Question | Start here |
+| --- | --- |
+| Which states can be active together? | [Configurations](Lean/SC/Configuration.lean) and [legality proofs](Lean/SC/Legality.lean) |
+| What constitutes a step? | [Step relation and enumeration](Lean/SC/Step.lean) |
+| What does a run observe? | [Runs and temporal logic](Lean/SC/Runs.lean) |
+| When do the models agree? | [Constraints](Lean/SC/Constraints.lean) and [statements](Lean/SC/Coincidence.lean) |
+| How do I use Lean from another project? | [Lake dependency and imports](Lean/README.md#use-the-library) |
+| How do I explore alternative reactions in Go? | [ReactionsWithOptions](semantics/v1/reconciled.go) |
+| How do I execute a chart with guards and history? | [Runtime rules](FORMAL_SEMANTICS.md) and [examples](semantics/v1/examples/README.md) |
+| How are charts exchanged? | [Protocol Buffers](proto/statecharts/v1/statecharts.proto) and [schema reference](docs/statecharts/v1/statecharts.md) |
+
+## Check a change
+
+Run `make test` for both languages and the comparison suite.
+
+| Command | Requires | Checks |
+| --- | --- | --- |
+| `lake test` | Lean | Proofs, axiom dependencies, examples and regression tests |
+| `make test-lean` | Lean | The same tests plus kernel replay |
+| `make test-go` | Go | Vet and package tests |
+| `go test -tags lean ./semantics/v1 -run '^TestLean' -count=1` | Both | [Lean and Go agreement](Lean/PROFILES.md) |
+
+For changes to shared semantics, add a chart that distinguishes the
+old and new behavior. The comparison checks a finite set of observations.
+The proofs concern the Lean definitions. The Go runtime has its own tests.
+
+[MIT license](LICENSE) · [Cite this repository](CITATIONS.md#citing-this-repository)
