@@ -268,6 +268,8 @@ theorem Theorem5Hypotheses.not_higherPriority (h : Theorem5Hypotheses chart)
   | uml =>
       rintro ⟨hnest, inner, hinner, hnot⟩
       obtain ⟨outer, houter, hwithin⟩ := hnest inner hinner
+      obtain ⟨hinner, hmin⟩ := mem_minimalSources.mp hinner
+      have houter := (mem_minimalSources.mp houter).1
       obtain ⟨s', hs'⟩ := transitionScope_isSome (h.ne_nil ht') (h.hasLabel ht')
       obtain ⟨s, hs⟩ := transitionScope_isSome (h.ne_nil ht) (h.hasLabel ht)
       have hw : Within chart.root inner s := within_transitive chart.root h.sc.unique hwithin
@@ -275,7 +277,8 @@ theorem Theorem5Hypotheses.not_higherPriority (h : Theorem5Hypotheses chart)
       have hw' : Within chart.root inner s' :=
         within_of_transitionScope hs' (List.mem_append_left _ hinner)
       obtain ⟨hperm, -⟩ := hc13 s' s hs' hs (ancestrallyRelated_of_within h.sc.unique hw' hw)
-      exact hnot (hperm.mem_iff.mp hinner)
+      exact hnot (mem_minimalSources.mpr
+        ⟨hperm.mem_iff.mp hinner, fun b hb => hmin b (hperm.mem_iff.mpr hb)⟩)
 
 -- When all enabled transitions have the same trigger, a step under one
 -- semantics is a step under any other.

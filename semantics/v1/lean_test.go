@@ -303,6 +303,7 @@ func TestLeanReactions(t *testing.T) {
 		{"completion-consistency", chartC16},
 		{"nested-priority", leanPriorityChart},
 		{"join-priority", leanJoinChart},
+		{"redundant-sources", leanRedundantChart},
 		{"join-source-order", func() *Statechart {
 			c := leanJoinChart()
 			slices.Reverse(c.Transitions[0].From)
@@ -379,6 +380,16 @@ func TestLeanReactions(t *testing.T) {
 func leanPriorityChart() *Statechart {
 	return newChart(orState("__root__", false, orState("P", true, leaf("A", true), leaf("B", false)), leaf("X", false)),
 		tr("outer", "P", "e", "X"), tr("inner", "A", "e", "B"))
+}
+
+// P is already active whenever either leaf is active. Comparing raw
+// sources gives each transition priority over the other.
+func leanRedundantChart() *Statechart {
+	return newChart(root(initial(andState("P",
+		orState("RA", false, leaf("a1", true)),
+		orState("RB", false, leaf("b1", true)))), leaf("B", false), leaf("C", false)),
+		&sc.Transition{Label: "t1", From: []string{"P", "a1"}, To: []string{"B"}, Event: "e"},
+		&sc.Transition{Label: "t2", From: []string{"P", "b1"}, To: []string{"C"}, Event: "e"})
 }
 
 func leanQueueChart() *Statechart {
@@ -474,22 +485,23 @@ func TestLeanQueuedReactions(t *testing.T) {
 
 func TestLeanPriority(t *testing.T) {
 	p := startLean(t)
-	c := leanPriorityChart()
-	r := leanChart(t, c)
-	r.Op = "priority"
-	for v := SemanticsFixpoint; v <= SemanticsUML; v++ {
-		r.Variant = v
-		var got [][]bool
-		p.call(t, r, &got)
-		e := newReconciledEngine(c, ReconciledOptions{})
-		for i, a := range c.Transitions {
-			for j, b := range c.Transitions {
-				want, err := e.higherPriority(a, b, v)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got[i][j] != want {
-					t.Errorf("%s %s > %s: Go %t, Lean %t", v, a.Label, b.Label, want, got[i][j])
+	for _, c := range []*Statechart{leanPriorityChart(), leanJoinChart(), leanRedundantChart()} {
+		r := leanChart(t, c)
+		r.Op = "priority"
+		for v := SemanticsFixpoint; v <= SemanticsUML; v++ {
+			r.Variant = v
+			var got [][]bool
+			p.call(t, r, &got)
+			e := newReconciledEngine(c, ReconciledOptions{})
+			for i, a := range c.Transitions {
+				for j, b := range c.Transitions {
+					want, err := e.higherPriority(a, b, v)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got[i][j] != want {
+						t.Errorf("%s %s > %s: Go %t, Lean %t", v, a.Label, b.Label, want, got[i][j])
+					}
 				}
 			}
 		}
@@ -589,31 +601,6 @@ func TestLeanCycle(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestLeanSourcePriorityDifference(t *testing.T) {
-	p := startLean(t)
-	c := newChart(root(initial(andState("P",
-		orState("RA", false, leaf("a1", true)),
-		orState("RB", false, leaf("b1", true)))), leaf("B", false), leaf("C", false)),
-		&sc.Transition{Label: "t1", From: []string{"P", "a1"}, To: []string{"B"}, Event: "E"},
-		&sc.Transition{Label: "t2", From: []string{"P", "b1"}, To: []string{"C"}, Event: "E"})
-	r := leanChart(t, c)
-	r.Op, r.Variant = "priority", SemanticsUML
-	var got [][]bool
-	p.call(t, r, &got)
-	e := newReconciledEngine(c, ReconciledOptions{})
-	for _, pair := range [][2]int{{0, 1}, {1, 0}} {
-		i, j := pair[0], pair[1]
-		want, err := e.higherPriority(c.Transitions[i], c.Transitions[j], SemanticsUML)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want || !got[i][j] {
-			t.Fatalf("expected mutual raw-source priority only in Lean: Go %t, Lean %t", want, got[i][j])
-		}
-	}
-	t.Log("documented difference: Go normalizes ancestor sources; Lean compares raw sources")
 }
 
 // Check the comparison itself: queue order and reaction sequence must

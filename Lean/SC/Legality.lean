@@ -41,6 +41,45 @@ theorem eq_of_within_of_parentOf {root : State} (unique : UniqueLabels root) {s 
       · exact absurd ha hne
     exact hpa (within_of_mem_path (pathToRoot_prefix root unique hq) ha')
 
+-- Among a state and its descendants in xs, take one with no further
+-- descendant in xs. A new head only displaces the old choice if deeper.
+private theorem deepestWithin {root : State} (unique : UniqueLabels root)
+    (a : String) (xs : List String) :
+    ∃ b, (b = a ∨ b ∈ xs) ∧ Within root b a ∧ ∀ c ∈ xs, ¬ IsAncestor root b c := by
+  induction xs with
+  | nil => exact ⟨a, Or.inl rfl, Or.inl rfl, by simp⟩
+  | cons x xs ih =>
+    obtain ⟨b, hb, hba, hmin⟩ := ih
+    by_cases h : IsAncestor root b x
+    · refine ⟨x, Or.inr List.mem_cons_self, within_transitive root unique (Or.inr h) hba, ?_⟩
+      intro c hc
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact not_ancestor_self _ _
+      · exact fun hxc => hmin c hc (isAncestor_transitive root unique b _ c h hxc)
+    · refine ⟨b, ?_, hba, ?_⟩
+      · exact hb.imp_right (List.mem_cons_of_mem x)
+      · intro c hc
+        rcases List.mem_cons.mp hc with rfl | hc
+        · exact h
+        · exact hmin c hc
+
+-- A legal configuration contains all ancestors of each active state.
+-- Checking just the minimal sources therefore gives the same answer.
+theorem relevant_minimalSources_iff {root : State} (unique : UniqueLabels root)
+    {config : List String} (legal : LegalConfiguration root config) (t : Transition) :
+    Relevant config (t.withMinimalSources root) ↔ Relevant config t := by
+  constructor
+  · intro h a ha
+    obtain ⟨b, hb, hba, hmin⟩ := deepestWithin unique a t.sources
+    have hb' : b ∈ t.sources := hb.elim (fun e => e.symm ▸ ha) id
+    have active := h b (mem_minimalSources.mpr ⟨hb', hmin⟩)
+    rcases hba with rfl | hba
+    · exact active
+    · obtain ⟨path, hp⟩ := pathToRoot_of_isAncestor hba
+      exact mem_config_of_mem_path unique legal _ (Nat.le_refl _) active hp a
+        (mem_path_of_isAncestor hp hba).1
+  · exact fun h a ha => h a (mem_minimalSources.mp ha).1
+
 -- Scopes.
 
 theorem inScope_iff {root : State} {t : Transition} {sc : String}

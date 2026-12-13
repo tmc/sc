@@ -53,9 +53,7 @@ guards, state actions, history and explicit transition priorities.
   and STATEMATE inputs as sets, and UML queues as lists. A repeated valuation
   or the 256-step limit can set the divergence flag. Neither proves
   nontermination.
-* `TestLeanSourcePriorityDifference` compares {P, a1} and {P, b1} under
-  parallel P. Go removes the redundant ancestor and finds no priority.
-  Lean retains P and finds priority in both directions. The agreement
-  tests use source sets with no ancestor pairs.
-
-The priority test passes while this discrepancy persists.
+* `TestLeanPriority` compares {P, a1} and {P, b1} under parallel P. Each
+  leaf implies P is active. Comparing the original sources gives priority
+  in both directions. With P removed, neither transition preempts the
+  other. `TestLeanReactions/redundant-sources` checks both outcomes.

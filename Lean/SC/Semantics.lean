@@ -96,9 +96,20 @@ def State.transitionsConflictHierarchical (root : State) (left right : Transitio
 def higherPriorityByDepth (depth : Transition -> Nat) (left right : Transition) : Prop :=
   depth left > depth right
 
--- A transition has UML priority over another when its sources are nested
--- inside the other's: each of its sources is one of the other's sources
--- or a descendant of one, and some source is not one of the other's.
+-- For priority only, drop a source when another source is its strict
+-- descendant. Otherwise {P, a} and {P, b} under parallel P can each have
+-- priority over the other. Scope and conflict still use the given chart.
+def Transition.withMinimalSources (t : Transition) (root : State) : Transition :=
+  { t with sources := t.sources.filter fun a =>
+      decide (∀ b ∈ t.sources, ¬ IsAncestor root a b) }
+
+theorem mem_minimalSources {root : State} {t : Transition} {a : String} :
+    a ∈ (t.withMinimalSources root).sources ↔
+      a ∈ t.sources ∧ ∀ b ∈ t.sources, ¬ IsAncestor root a b := by
+  simp only [Transition.withMinimalSources, List.mem_filter, decide_eq_true_eq]
+
+-- The nesting test on two source lists. Each left source must lie
+-- within some right source and at least one must be absent on the right.
 -- Transitions with unrelated sources, such as those in different
 -- orthogonal regions, are unordered (Sect. 2.2, Fig. 3; reconciled.go
 -- sourcesNestedInside).
@@ -125,7 +136,8 @@ def higherPriority (root : State) (variant : SemanticsVariant) (left right : Tra
   | SemanticsVariant.fixpoint => higherPriorityByScope root left right
   | SemanticsVariant.statemate => higherPriorityByScope root left right
   | SemanticsVariant.singleEventStatemate => higherPriorityByScope root left right
-  | SemanticsVariant.uml => higherPriorityBySourceNesting root left right
+  | SemanticsVariant.uml =>
+      higherPriorityBySourceNesting root (left.withMinimalSources root) (right.withMinimalSources root)
 
 instance (root : State) (variant : SemanticsVariant) (left right : Transition) :
     Decidable (higherPriority root variant left right) := by
@@ -271,5 +283,29 @@ theorem higherPriorityBySourceNesting_asymmetric
   · rcases hyz with rfl | hyz
     · exact antichain y hz inner hinner hxy
     · exact antichain z hz inner hinner (isAncestor_transitive root unique z y inner hyz hxy)
+
+theorem minimalSources_antichain (root : State) (t : Transition) :
+    SourcesAntichain root (t.withMinimalSources root) := by
+  intro a ha b hb
+  exact (mem_minimalSources.mp ha).2 b (mem_minimalSources.mp hb).1
+
+theorem SourcesAntichain.withMinimalSources_eq {root : State} {t : Transition}
+    (h : SourcesAntichain root t) : t.withMinimalSources root = t := by
+  unfold Transition.withMinimalSources
+  rw [List.filter_eq_self.mpr (fun a ha => decide_eq_true (h a ha))]
+
+theorem higherPriority_uml_iff {root : State} {a b : Transition}
+    (ha : SourcesAntichain root a) (hb : SourcesAntichain root b) :
+    higherPriority root .uml a b ↔ higherPriorityBySourceNesting root a b := by
+  simp only [higherPriority, ha.withMinimalSources_eq, hb.withMinimalSources_eq]
+
+theorem higherPriority_uml_transitive {root : State} (unique : UniqueLabels root)
+    {a b c : Transition} (hab : higherPriority root .uml a b) (hbc : higherPriority root .uml b c) :
+    higherPriority root .uml a c :=
+  higherPriorityBySourceNesting_transitive root unique _ _ _ (minimalSources_antichain root c) hab hbc
+
+theorem higherPriority_uml_asymmetric {root : State} (unique : UniqueLabels root)
+    {a b : Transition} (h : higherPriority root .uml a b) : ¬ higherPriority root .uml b a :=
+  higherPriorityBySourceNesting_asymmetric root unique _ _ (minimalSources_antichain root a) h
 
 end SC

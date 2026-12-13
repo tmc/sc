@@ -33,6 +33,13 @@ core only (no Mathlib). The build also runs the `#guard` checks in
 - The paper does not define an STS for seStatemate; Sect. 4 describes it
   in prose. `singleEventSTS` restricts the Statemate →event transition to
   one event.
+- Eshuis discusses ambiguity in UML source nesting (Sect. 2.2, Fig. 3).
+  Our UML priority rule drops ancestors of other sources on the same
+  transition before comparing sources. With unique labels, priority is
+  asymmetric and transitive. On legal configurations, removing those
+  ancestors preserves `Relevant` (`relevant_minimalSources_iff`). If both
+  source sets are antichains, the rule agrees with the original nesting
+  test (`higherPriority_uml_iff`). Scope and conflict use the full sources.
 - `umlSTS chart internalPriority` puts generated events at the back of the
   queue, or at the front when `internalPriority` holds. This also puts new
   internal events ahead of older internal events, a stronger rule than C17.
