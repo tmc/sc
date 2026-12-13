@@ -1,40 +1,12 @@
 import SC.Constraints
 import SC.Runs
+import SC.WellFormed
 
 namespace SC
 
 -- The paper's results relating the four semantics (Eshuis 2009, Sect.
 -- 5): Lemma 1, Theorems 1-8 and Corollaries 3 and 4, stated as the paper
 -- states them. Lemma 2 is proved in Runs.lean.
-
--- The targets of each transition are consistent (Sect. 2.2.1).
-def ConsistentTargets (chart : Chart) : Prop :=
-  ∀ t ∈ chart.transitions, ConsistentSet chart.root t.targets
-
-instance (chart : Chart) : Decidable (ConsistentTargets chart) :=
-  inferInstanceAs (Decidable (∀ _ ∈ _, _))
-
--- A statechart (Sect. 2.1, 2.2): states have distinct names, the root is
--- an OR state, every OR state has a default child, basic states have no
--- children, and the sources and targets of each transition are
--- nonempty, consistent sets of states.
-structure IsStatechart (chart : Chart) : Prop where
-  unique : UniqueLabels chart.root
-  orDefaults : AllOrStatesHaveDefault chart.root
-  -- Without leaves, the chart basicWithRegions (a comment in
-  -- Examples.lean), whose basic state B has two OR children, refutes
-  -- theorem1External_statement.
-  leaves : BasicLeaves chart.root
-  rootOr : chart.root.kind = StateKind.or
-  sources : ∀ t ∈ chart.transitions, t.sources ≠ [] ∧ ∀ s ∈ t.sources, s ∈ chart.root.allLabels
-  targets : ∀ t ∈ chart.transitions, t.targets ≠ [] ∧ ∀ s ∈ t.targets, s ∈ chart.root.allLabels
-  -- Sect. 2.2.1 requires source(t) and target(t) to be consistent, so
-  -- that t can be enabled and a step from a legal configuration reaches
-  -- a legal one. Without consistentTargets the forks of
-  -- inconsistentFork and joinRace (a comment in Examples.lean) refute
-  -- theorem5_statement and theorem3External_statement.
-  consistentSources : ∀ t ∈ chart.transitions, ConsistentSet chart.root t.sources
-  consistentTargets : ConsistentTargets chart
 
 -- The semantics as STSs (Sect. 3). Each starts in dcomp({root}) with no
 -- input.

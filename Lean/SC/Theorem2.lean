@@ -454,51 +454,9 @@ theorem exists_switch {root : State} (unique : UniqueLabels root) {X : List Stri
     · rw [hfold, hnone _ (htake k) x hx]
     · rw [hfold, hfoldAll, hnone _ (htake k) x hx, hnone _ (fun u hu => hu) x hx]
 
--- Legality.
-
--- A state containing an active state is active.
-theorem mem_of_within {root : State} (unique : UniqueLabels root) {config : List String}
-    (legal : LegalConfiguration root config) {s a : String} (hs : s ∈ config)
-    (h : Within root s a) : a ∈ config := by
-  rcases h with rfl | h
-  · exact hs
-  · obtain ⟨path, hpath⟩ := pathToRoot_of_hasLabel (hasLabel_of_mem_allLabels (legal.1 s hs))
-    exact mem_config_of_mem_path unique legal _ (Nat.le_refl _) hs hpath a
-      (mem_path_of_isAncestor hpath h).1
-
 section Runs
 
 variable {chart : Chart}
-
--- A step from a legal configuration reaches a legal one, since the
--- targets of each transition are consistent (Sect. 2.2.1).
-theorem legal_nextConfig_of_isStep (sc : IsStatechart chart) {variant : SemanticsVariant}
-    {config input : List String} {step : List Transition}
-    (legal : LegalConfiguration chart.root config)
-    (hstep : IsStep chart variant config input step) :
-    LegalConfiguration chart.root (nextConfig chart.root config step) := by
-  have hD : ∀ t ∈ step, LegalConfiguration chart.root (chart.root.defaultCompletion t.targets) :=
-    fun t ht => legal_defaultCompletion sc.unique sc.orDefaults sc.leaves
-      (sc.targets t (hstep.1 t ht).1).1 (sc.targets t (hstep.1 t ht).1).2
-      (sc.consistentTargets t (hstep.1 t ht).1)
-  refine legal_nextConfig sc.unique legal (fun t ht => ?_) hD hstep.2.1
-  have htr := (hstep.1 t ht).1
-  obtain ⟨hsne, hsl⟩ := sc.sources t htr
-  obtain ⟨htne, htl⟩ := sc.targets t htr
-  obtain ⟨scope, hscope⟩ := transitionScope_isSome (root := chart.root) (t := t)
-    (by simp [hsne])
-    (fun x hx => hasLabel_of_mem_allLabels (by
-      rcases List.mem_append.mp hx with h | h
-      · exact hsl x h
-      · exact htl x h))
-  obtain ⟨s, hs⟩ := List.exists_mem_of_ne_nil t.sources hsne
-  obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil t.targets htne
-  refine ⟨scope, hscope, mem_of_within sc.unique legal ((hstep.1 t ht).2.1 s hs)
-    (within_of_transitionScope hscope (List.mem_append_left _ hs)), ?_⟩
-  exact mem_of_within sc.unique (hD t ht)
-    ((mem_defaultCompletion chart.root t.targets u sc.unique sc.orDefaults sc.leaves htl).mpr
-      (InDefaultCompletion.base u hu))
-    (within_of_transitionScope hscope (List.mem_append_right _ hu))
 
 -- Moves.
 

@@ -1,4 +1,4 @@
-import SC.WellFormed
+import SC.Coincidence
 
 namespace SC.Examples
 
