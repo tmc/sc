@@ -55,6 +55,19 @@ theorem exists_inconsistent_of_maximal {chart : Chart} {config input : List Stri
       hno ⟨a, ha', fun h' => hc (transitionsConsistent_symmetric h')⟩
   · exact hcons a ha' b hb'
 
+-- If t and every alternative to t leave the state s, maximality
+-- prevents s from being retained. A transition could still reenter s.
+theorem IsStep.must_exit {chart : Chart} {variant : SemanticsVariant}
+    {config input : List String} {step : List Transition} {t : Transition} {s : String}
+    (h : IsStep chart variant config input step) (hen : Enabled chart config input t)
+    (inside : InScope chart.root t s)
+    (all : ∀ u ∈ chart.transitions, ¬ TransitionsConsistent chart.root t u → InScope chart.root u s) :
+    ¬ ∀ u ∈ step, ¬ InScope chart.root u s := by
+  intro stay
+  have absent : t ∉ step := fun h => stay t h inside
+  obtain ⟨u, hu, hnu⟩ := exists_inconsistent_of_maximal h.2.2.1 h.2.1 hen.1 hen absent
+  exact stay u hu (all u (h.1 u hu).1 hnu)
+
 -- Layers of a step from any valuation.
 
 -- Layer n + 1 is triggered by layer n.

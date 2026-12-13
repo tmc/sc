@@ -52,7 +52,7 @@ private theorem preserve {c input : List String} {step : List Transition} (inv :
     (h : IsStep chart .fixpoint c (input ++ generatedEvents step) step) :
     Inv (nextConfig chart.root c step) := by
   obtain ⟨out, ab, ba, both⟩ := inv
-  obtain ⟨enabled, consistent, maximal, priority⟩ := h
+  have enabled := h.1
   have srcA (hi : ti ∈ step) := (enabled ti hi).2.1 "a1" (by decide)
   have srcB (hj : tj ∈ step) := (enabled tj hj).2.1 "b1" (by decide)
   have noJoin (hj : join ∈ step) : False :=
@@ -72,18 +72,8 @@ private theorem preserve {c input : List String} {step : List Transition} (inv :
   -- tk has scope B and tj has scope B0. tk must preempt tj even
   -- though its trigger is generated in the very step under consideration.
   have apart (hi : ti ∈ step) (hj : tj ∈ step) : False := by
-    have hk : tk ∉ step := fun ht => absurd (consistent tk ht tj hj) (by decide)
-    exact priority tj hj tk (by decide) (k hi (srcB hj)) hk (by decide)
-  -- Maximality forces an enabled transition or a conflicting one.
-  -- Either way the corresponding source is exited.
-  have exit {t : Transition} {s : String} (ht : t ∈ chart.transitions)
-      (hen : Enabled chart c (input ++ generatedEvents step) t)
-      (inside : InScope chart.root t s)
-      (all : ∀ u ∈ chart.transitions, ¬ TransitionsConsistent chart.root t u → InScope chart.root u s)
-      (stay : ∀ u ∈ step, ¬ InScope chart.root u s) : False := by
-    have absent : t ∉ step := fun h => stay t h inside
-    obtain ⟨u, hu, hnu⟩ := exists_inconsistent_of_maximal maximal consistent ht hen absent
-    exact stay u hu (all u (enabled u hu).1 hnu)
+    have hk : tk ∉ step := fun ht => absurd (h.2.1 tk ht tj hj) (by decide)
+    exact h.2.2.2 tj hj tk (by decide) (k hi (srcB hj)) hk (by decide)
   have ea : ∀ t ∈ chart.transitions, "a2" ∈ entered chart.root t → t = ti := by decide +kernel
   have eb : ∀ t ∈ chart.transitions, "b2" ∈ entered chart.root t → t = tj := by decide +kernel
   have ex : ∀ t ∈ chart.transitions, "x1" ∈ entered chart.root t → t = join := by decide +kernel
@@ -99,14 +89,14 @@ private theorem preserve {c input : List String} {step : List Transition} (inv :
     · rcases a with prev | ⟨t, ht, he⟩
       · exact ab prev.1 old.1
       · have hk := k (ea t (enabled t ht).1 he ▸ ht) old.1
-        exact exit hk.1 hk (by decide) (by decide +kernel) old.2
+        exact h.must_exit hk (by decide) (by decide +kernel) old.2
     · exact nb t (enabled t ht).1 he
   · intro b a
     rcases a with old | ⟨t, ht, he⟩
     · rcases b with prev | ⟨t, ht, he⟩
       · exact ba prev.1 old.1
       · have hl := l (eb t (enabled t ht).1 he ▸ ht) old.1
-        exact exit hl.1 hl (by decide) (by decide +kernel) old.2
+        exact h.must_exit hl (by decide) (by decide +kernel) old.2
     · exact na t (enabled t ht).1 he
   · rintro ⟨a | ⟨t, ht, he⟩, b | ⟨u, hu, hf⟩⟩
     · exact both ⟨a.1, b.1⟩
