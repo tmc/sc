@@ -344,6 +344,18 @@ def C16 : Prop :=
   ∀ tc ∈ chart.transitions, ∀ ti ∈ chart.transitions, tc.isCompletion -> IsInternal chart ti ->
     ¬ TransitionsConsistent chart.root tc ti
 
+/-- With C4 and C16 a completion cannot trigger any transition of the
+chart. The generated event would make the other transition internal.
+C4 requires the two transitions to be consistent and C16 forbids it. -/
+theorem C16.not_triggers (c16 : C16 chart) (c4 : C4 chart) {tc t : Transition}
+    (hc : tc ∈ chart.transitions) (ht : t ∈ chart.transitions) (comp : tc.isCompletion) :
+    ¬ Triggers tc t := by
+  intro trigger
+  have internal : IsInternal chart t := by
+    obtain ⟨e, he, hg⟩ := trigger
+    exact ⟨e, he, List.mem_flatMap.mpr ⟨tc, hc, hg⟩⟩
+  exact c16 tc hc t ht comp internal (c4 tc hc t ht trigger)
+
 -- C17: under UML, internal events have priority over external ones. The
 -- paper states it as a requirement on the semantics (Sect. 4.3). Go
 -- makes it an option, UMLInternalPriority, and reports a violation only

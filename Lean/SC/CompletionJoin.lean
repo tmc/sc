@@ -36,8 +36,11 @@ theorem strict : C6Strict chart := by decide +kernel
 theorem precedence : Prec chart (fun _ => True) "e" "f" ∧ ¬ Prec chart (fun _ => True) "f" "e" :=
   ⟨by decide +kernel, by decide +kernel⟩
 
--- Theorem 8 has the extra hypothesis C16. Here tc and ti are consistent.
-theorem outside_c16 : ¬ C16 chart := by decide +kernel
+-- Theorem 8 also requires C16. Here tc triggers ti.
+theorem outside_c16 : ¬ C16 chart := by
+  intro c16
+  exact C16.not_triggers chart c16 constraints.2.2.1 (tc := tc) (t := ti)
+    (by decide) (by decide) (by decide) (by decide)
 
 theorem generated_inputs : ∀ e ∈ internalEvents chart, e ∈ events chart := by decide
 
@@ -154,13 +157,18 @@ theorem simultaneous : StatemateOutcome chart chart.initial ["e", "f"] ready := 
   refine StatemateSuperstep.step _ [ti] _ _ (by decide) (by decide +kernel) ?_
   exact StatemateSuperstep.stable _ (by decide)
 
--- Even arbitrarily many single-event reactions, including reactions to
--- internal or unknown events, cannot reach the same configuration.
-theorem cannot_serialize : ¬ Relation.TransGen (SingleEventLeadsto chart)
-    ⟨chart.initial, []⟩ ⟨ready, []⟩ := by
-  intro h
+/-- No finite sequence of single-event reactions enables the join,
+even with internal or unknown events. This uses only state membership. -/
+theorem join_not_relevant {v : Valuation}
+    (h : Relation.TransGen (SingleEventLeadsto chart) ⟨chart.initial, []⟩ v) :
+    ¬ Relevant v.config join := by
+  intro src
   have block := (chain h initial).2.2.2.2
-  exact (block (by decide) (by decide)).2 (by decide)
+  exact (block (src "a2" (by decide)) (src "b1" (by decide))).2 (src "c1" (by decide))
+
+theorem cannot_serialize : ¬ Relation.TransGen (SingleEventLeadsto chart)
+    ⟨chart.initial, []⟩ ⟨ready, []⟩ :=
+  fun h => join_not_relevant h (by decide)
 
 -- With the join, one state suffices to observe the difference.
 private def done := nextConfig chart.root ready [join]
