@@ -303,6 +303,7 @@ func TestLeanReactions(t *testing.T) {
 		{"nested-priority", leanPriorityChart},
 		{"join-priority", leanJoinChart},
 		{"theorem7", priorityJoin},
+		{"completion-join", completionJoin},
 		{"redundant-sources", leanRedundantChart},
 		{"join-source-order", func() *Statechart {
 			c := leanJoinChart()
@@ -550,6 +551,7 @@ func TestLeanConstraints(t *testing.T) {
 		{"C14-C15-repeated", leanDuplicateRaise},
 		{"C15-completion", chartC15Completion},
 		{"theorem7", priorityJoin},
+		{"completion-join", completionJoin},
 		{"choice", leanChoiceChart},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
