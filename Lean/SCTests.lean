@@ -35,6 +35,21 @@ example : higherPriorityBySourceNesting parallel left right ∧
 example : ¬ higherPriority parallel .uml left right ∧
     ¬ higherPriority parallel .uml right left := by decide
 
+-- A cutoff must have followed this branch up to the cutoff. A finished
+-- result must also have reached the requested configuration.
+example : (Reaction.mk [[left]] ["B"] true).Covers [[left], [right]] ["C"] :=
+  ⟨[fun t => t ∈ [right]], rfl⟩
+
+example : ¬ (Reaction.mk [[left]] ["B"] true).Covers [[right]] ["C"] := by
+  rintro ⟨_, eq⟩
+  have same : (fun t => t ∈ [left]) = (fun t => t ∈ [right]) := (List.cons.inj eq).1
+  have h : left ∈ [right] := (iff_of_eq (congrFun same left)).mp List.mem_cons_self
+  exact absurd h (by decide)
+
+example : ¬ (Reaction.mk [[left]] ["B"] false).Covers [[left]] ["C"] := by
+  intro h
+  exact absurd (h.of_done rfl).2 (by decide)
+
 end
 
 -- Detect a changed hypothesis even if the weakened statement still builds.
@@ -81,3 +96,31 @@ end
 #guard_msgs in #check Examples.theorem7_statement_false
 /-- info: 'SC.Examples.theorem7_statement_false' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Examples.theorem7_statement_false
+
+/-- info: SC.runFixpoint_complete {chart : Chart} {config input final : List String} {step : List Transition}
+  (h : FixpointReaction chart config input step final) :
+  ∃ r, r ∈ runFixpoint chart config input ∧ r.diverged = false ∧ stepSets r.steps = stepSets [step] ∧ r.config = final -/
+#guard_msgs in #check runFixpoint_complete
+/-- info: 'SC.runFixpoint_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms runFixpoint_complete
+
+/-- info: SC.runStatemate_complete {chart : Chart} {config input final : List String} {steps : List (List Transition)}
+  (h : StatemateReaction chart config input steps final) :
+  ∃ r, r ∈ runStatemate chart config input ∧ r.Covers steps final -/
+#guard_msgs in #check runStatemate_complete
+/-- info: 'SC.runStatemate_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms runStatemate_complete
+
+/-- info: SC.runSingleEvent_complete {chart : Chart} {config events final : List String} {steps : List (List Transition)}
+  (h : SingleEventStatemateReaction chart config events steps final) :
+  ∃ r, r ∈ runSingleEvent chart config events ∧ r.Covers steps final -/
+#guard_msgs in #check runSingleEvent_complete
+/-- info: 'SC.runSingleEvent_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms runSingleEvent_complete
+
+/-- info: SC.runUML_complete {chart : Chart} {priority : Bool} {config queue events final : List String}
+  {steps : List (List Transition)} (h : UMLReaction chart priority config queue events steps final) :
+  ∃ r, r ∈ runUML chart priority config queue events ∧ r.Covers steps final -/
+#guard_msgs in #check runUML_complete
+/-- info: 'SC.runUML_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms runUML_complete

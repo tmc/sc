@@ -1,4 +1,4 @@
-import SC.Reactions
+import SC.Completeness
 
 -- Run with lake env lean --run Lean/TrafficLight.lean.
 -- This is the three-state cycle in testdata/traffic_light.json.
@@ -32,6 +32,17 @@ example : StatemateReaction light light.initial ["TIMER"]
     rw [first_tick]
     exact List.mem_cons_self
   · rfl
+
+-- Conversely, every first reaction turns the light yellow.
+theorem first_tick_unique {steps : List (List Transition)} {final : List String}
+    (h : StatemateReaction light light.initial ["TIMER"] steps final) :
+    stepSets steps = stepSets yellow.steps ∧ final = yellow.config := by
+  obtain ⟨r, hr, covers⟩ := runStatemate_complete h
+  change r ∈ tick light.initial at hr
+  rw [first_tick, List.mem_singleton] at hr
+  subst r
+  obtain ⟨same, reached⟩ := covers.of_done rfl
+  exact ⟨same.symm, reached.symm⟩
 
 def secondTick : List Reaction :=
   (tick light.initial).flatMap fun r => tick r.config

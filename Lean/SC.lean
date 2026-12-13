@@ -7,6 +7,7 @@ import SC.Step
 import SC.HierarchyFacts
 import SC.Legality
 import SC.Reactions
+import SC.Completeness
 import SC.Constraints
 import SC.Runs
 import SC.Coincidence
