@@ -140,17 +140,23 @@ theorem makesRelevant_iff (chart : Chart) (t x : Transition) :
     · exact back x y hxy (MakesRelevant.base y hb)
 
 instance (chart : Chart) (t x : Transition) : Decidable (MakesRelevant chart t x) :=
-  decidable_of_iff _ (by
+  -- Every edge ends at a completion transition. Only such transitions
+  -- can occur after x on a nonempty path.
+  let nodes := chart.transitions.filter (fun y => decide y.isCompletion)
+  decidable_of_iff
+    (RelevantBase chart t x ∨ ∃ y ∈ nodes,
+      reachable (completionTouchedBy chart) nodes x y = true ∧ RelevantBase chart t y) (by
+    have closed : ∀ a b, completionTouchedBy chart a b = true → b ∈ nodes := by
+      intro a b h
+      obtain ⟨hb, hc, _⟩ := of_decide_eq_true h
+      exact List.mem_filter.mpr ⟨hb, decide_eq_true hc⟩
     rw [makesRelevant_iff]
-    refine or_congr Iff.rfl ⟨fun ⟨y, hy, hr, hb⟩ => ⟨y, hy, ?_, hb⟩,
-      fun ⟨y, hy, hr, hb⟩ => ⟨y, hy, ?_, hb⟩⟩
-    · exact (transGen_iff_reachable (completionTouchedBy chart) chart.transitions
-        (fun _ _ h => (of_decide_eq_true h).1) x y).mpr hr
-    · exact (transGen_iff_reachable (completionTouchedBy chart) chart.transitions
-        (fun _ _ h => (of_decide_eq_true h).1) x y).mp hr :
-    (RelevantBase chart t x ∨ ∃ y ∈ chart.transitions,
-      reachable (completionTouchedBy chart) chart.transitions x y = true ∧
-        RelevantBase chart t y) ↔ MakesRelevant chart t x)
+    simp only [← transGen_iff_reachable (completionTouchedBy chart) nodes closed]
+    refine or_congr Iff.rfl ⟨fun ⟨y, hy, h⟩ => ⟨y, (List.mem_filter.mp hy).1, h⟩, ?_⟩
+    rintro ⟨y, _, hr, hb⟩
+    refine ⟨y, ?_, hr, hb⟩
+    cases hr with
+    | single h | tail _ h => exact closed _ _ h)
 
 -- prec(e, e'), restricted to transitions admissible admits. Both the
 -- paper (Sect. 4.2, C12) and reconciled_constraints.go range over all
