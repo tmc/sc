@@ -122,9 +122,14 @@ Events are processed in run-to-completion order:
 
 Both involve conflicting transitions on the same trigger with different sources or scopes. Constraint C13 of [4] rules those out. In every tested chart that meets all of the paper's constraints, the SCXML step is an allowed step under both variants. This is tested, not proved.
 
-### Errata in [4]
+### Counterexamples in the Lean model
 
-Nine of the twelve results in Sect. 5 of [4] are false as printed, two of them (Theorem 8 and Corollary 3) only under the queue order described below. The Lean names below are on branch `lean`: counterexamples and disproofs are in `Lean/SC/Examples.lean`, statements in `Lean/SC/Coincidence.lean`, and proofs in the files `Lean/README.md` lists.
+The [Lean model](Lean/README.md#results) gives counterexamples to nine of
+twelve propositions formalized from Sect. 5 of [4]. The witnesses for
+Theorem 8 and Corollary 3 depend on the queue order described below.
+The model admits a wider input domain. See the [input assumptions](Lean/README.md#input)
+before transferring these results to the paper. The [statements](Lean/SC/Coincidence.lean)
+and [witnesses](Lean/SC/Examples.lean) are checked separately.
 
 1. **Lemma 1.** In `lemma1Chart`, root{P{A, B}, C}, t: A → B leaves the root active, but the root is in dcomp({P, B}) and not in children*(P), so the sum is 1 − 0 + 1 = 2; the sum also counts a transition taken twice only once (`lemma1_statement_false`). `mem_foldl_nextConfig` replaces the sum: s is active after the steps exactly when the last step that enters or leaves s enters it, or no step does and s was active.
 2. **Theorem 1.** `twiceTriggered` meets C1–C6, yet e triggers the self-loop v twice, so STATEMATE takes t: s0 → s and then u: s → s2 on the two i events it raises, while the one fixpoint step takes v once and cannot take u, since s is not active before it (`theorem1_statement_false`). The paper's C6 compares only two different transitions. A strict C6 also pairs a transition with itself, and `CheckReconciledConstraints` checks the strict form. `TestReactionsTheorem1Counterexample` runs the same chart through `Reactions`: the fixpoint reaction ends in s, the STATEMATE reaction takes 4 steps and ends in s2, and apart from C15 and C17, which Theorem 1 does not assume, the only violation reported is the strict C6. Strict C6 is not enough when the input contains internal events (`internalInput`, `theorem1Strict_statement_false`). `theorem1External_statement` adds one reaction from a legal configuration, the same nonempty input with no internal events on both sides, and strict C6.
@@ -146,4 +151,4 @@ Lemma 2, Theorem 5 and every corrected statement above are proved in Lean, excep
 
 [3] E. Mikk, Y. Lakhnech, M. Siegel, "Hierarchical Automata as Model for Statecharts," in Advances in Computing Science - ASIAN'97, pp. 181-196, 1997.
 
-[4] R. Eshuis, "Reconciling Statechart Semantics," Science of Computer Programming, vol. 74, no. 3, pp. 65-99, 2009.
+[4] R. Eshuis, [Reconciling statechart semantics](https://doi.org/10.1016/j.scico.2008.09.001), Science of Computer Programming, vol. 74, no. 3, pp. 65-99, 2009.
