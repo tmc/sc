@@ -278,8 +278,26 @@ func HotelEvanstonianStatechart() *semantics.Statechart {
 
 			// Emergency/cancellation transitions
 			{
-				Label: "CancelOrder",
-				From:  []string{"OrderReceived", "OrderCreated", "PreparationPhase", "ConsolidatingItems"},
+				Label: "CancelOrderFromOrderReceived",
+				From:  []string{"OrderReceived"},
+				To:    []string{"OrderCompleted"},
+				Event: "ORDER_CANCELLED",
+			},
+			{
+				Label: "CancelOrderFromOrderCreated",
+				From:  []string{"OrderCreated"},
+				To:    []string{"OrderCompleted"},
+				Event: "ORDER_CANCELLED",
+			},
+			{
+				Label: "CancelOrderFromPreparationPhase",
+				From:  []string{"PreparationPhase"},
+				To:    []string{"OrderCompleted"},
+				Event: "ORDER_CANCELLED",
+			},
+			{
+				Label: "CancelOrderFromConsolidatingItems",
+				From:  []string{"ConsolidatingItems"},
 				To:    []string{"OrderCompleted"},
 				Event: "ORDER_CANCELLED",
 			},

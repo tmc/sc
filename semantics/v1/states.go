@@ -184,15 +184,18 @@ func (c *Statechart) findAncestors(state StateLabel) ([]StateLabel, error) {
 	currentState := state
 
 	for {
+		if currentState == StateLabel(c.RootState.Label) {
+			break
+		}
 		parent, err := c.GetParent(currentState)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get parent of %s: %w", currentState, err)
 		}
-		ancestors = append(ancestors, StateLabel(parent.Label))
-		currentState = StateLabel(parent.Label)
-		if parent.Label == c.RootState.Label {
+		if parent == nil {
 			break
 		}
+		ancestors = append(ancestors, StateLabel(parent.Label))
+		currentState = StateLabel(parent.Label)
 	}
 
 	return ancestors, nil
@@ -220,10 +223,8 @@ func (s *Statechart) Default(state StateLabel) (StateLabel, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to find state %s: %w", state, err)
 	}
-	for _, child := range stateObj.Children {
-		if child.IsInitial {
-			return StateLabel(child.Label), nil
-		}
+	if c := findDefaultChild(stateObj); c != nil {
+		return StateLabel(c.Label), nil
 	}
 	return "", fmt.Errorf("no default state found for %s", state)
 }
@@ -245,6 +246,9 @@ func (s *Statechart) Orthogonal(state1, state2 StateLabel) (bool, error) {
 	lca, err := s.LeastCommonAncestor(state1, state2)
 	if err != nil {
 		return false, fmt.Errorf("failed to find least common ancestor: %w", err)
+	}
+	if lca == state1 || lca == state2 {
+		return false, nil // ancestrally related
 	}
 	lcaObj, err := s.findState(lca)
 	if err != nil {
@@ -280,9 +284,17 @@ func (s *Statechart) Consistent(states ...StateLabel) (bool, error) {
 	return true, nil
 }
 
-// DefaultCompletion returns the default completion of the given state.
+// DefaultCompletion returns the default completion of the given
+// consistent set of states, in document order and without the root.
+// It is the package-level DefaultCompletion applied to states.
+//
+// From the paper, the default completion D of states is the smallest set
+// such that:
+// • states ⊆ D
+// • if s ∈ D and type(s) = AND then children(s) ⊆ D
+// • if s ∈ D and type(s) = OR and children(s) ∩ D = ∅ then default(s) ∈ D
+// • if s ∈ D and s != root then parent(s) ∈ D.
 func (s *Statechart) DefaultCompletion(states ...StateLabel) ([]StateLabel, error) {
-	// First check if the input states are consistent.
 	c, err := s.Consistent(states...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check consistency: %w", err)
@@ -290,88 +302,89 @@ func (s *Statechart) DefaultCompletion(states ...StateLabel) ([]StateLabel, erro
 	if !c {
 		return nil, ErrInconsistent
 	}
-	return s.defaultCompletion(states...)
+	config := &sc.Configuration{}
+	for _, l := range states {
+		config.States = append(config.States, &sc.StateRef{Label: string(l)})
+	}
+	completed, err := DefaultCompletion(s, config)
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool)
+	for _, r := range completed.States {
+		if r.Label != s.RootState.Label {
+			set[r.Label] = true
+		}
+	}
+	var labels []StateLabel
+	for _, l := range newChartIndex(s.RootState).inDocumentOrder(set) {
+		labels = append(labels, StateLabel(l))
+	}
+	return labels, nil
 }
 
-// defaultCompletion returns the default completion of the given state.
-//
-// The default completion of a state x is the set of states that are active when x is entered.
-//
-// From the paper:
-// • states ⊆ D
-// • if s ∈ D and type(s) = AND then children(s) ⊆ D
-// • if s ∈ D and type(s) = OR and children(s) ∩ states = ∅ then default(s) ∈ D
-// • if s ∈ D and s != root then parent(s) ∈ D.
-func (s *Statechart) defaultCompletion(states ...StateLabel) ([]StateLabel, error) {
-	var activeStates []StateLabel
-	var defaultCompletion func(state *sc.State) error
-	// First check if the input states are consistent.
-	if consistent, err := s.Consistent(states...); err != nil || !consistent {
-		return nil, ErrInconsistent
-	}
-	defaultCompletion = func(state *sc.State) error {
-		// if state already in activeStates, skip.
-		for _, activeState := range activeStates {
-			if StateLabel(state.Label) == activeState {
-				return nil
-			}
-		}
-		activeStates = append(activeStates, StateLabel(state.Label))
-		if state.Type == sc.StateTypeNormal {
-			addDefault := true
-			for _, child := range state.Children {
-				for _, activeState := range activeStates {
-					if StateLabel(child.Label) == activeState {
-						addDefault = false
-						break
-					}
-				}
-			}
-			if addDefault {
-				defaultState, err := s.Default(StateLabel(state.Label))
-				if err != nil {
-					return fmt.Errorf("failed to get default state: %w", err)
-				}
-				activeStates = append(activeStates, defaultState)
-			}
-		} else if state.Type == sc.StateTypeParallel {
-			for _, child := range state.Children {
-				if err := defaultCompletion(child); err != nil {
-					return fmt.Errorf("failed to complete default for child %s: %w", child.Label, err)
-				}
-			}
-		}
-		if state.Label != s.RootState.Label {
-			parent, err := s.GetParent(StateLabel(state.Label))
-			if err != nil {
-				return fmt.Errorf("failed to get parent: %w", err)
-			}
-			if err := defaultCompletion(parent); err != nil {
-				return fmt.Errorf("failed to complete default for parent %s: %w", parent.Label, err)
-			}
-		}
-
-		return nil
+// IsFinalConfiguration checks if the configuration represents a final state.
+// A configuration is final when all leaf (basic) states in it are marked as final.
+// This is used for auto-stop semantics when the machine reaches a terminal state.
+func (s *Statechart) IsFinalConfiguration(config *sc.Configuration) (bool, error) {
+	if config == nil || len(config.States) == 0 {
+		return false, nil
 	}
 
-	for _, stateLabel := range states {
-		state, err := s.findState(stateLabel)
+	leafStates := s.getLeafStates(config)
+	if len(leafStates) == 0 {
+		return false, nil
+	}
+
+	for _, stateRef := range leafStates {
+		state, err := s.findState(StateLabel(stateRef.Label))
 		if err != nil {
-			return nil, fmt.Errorf("failed to find state %s: %w", stateLabel, err)
+			return false, fmt.Errorf("failed to find state %s: %w", stateRef.Label, err)
 		}
-		err = defaultCompletion(state)
+		if !state.IsFinal {
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+// getLeafStates returns only the leaf (basic) states from a configuration.
+// Leaf states are those with no children (StateType = BASIC or no children).
+func (s *Statechart) getLeafStates(config *sc.Configuration) []*sc.StateRef {
+	var leafStates []*sc.StateRef
+
+	for _, stateRef := range config.States {
+		state, err := s.findState(StateLabel(stateRef.Label))
 		if err != nil {
-			return nil, fmt.Errorf("failed to complete default for state %s: %w", stateLabel, err)
+			continue
+		}
+		// A leaf state has no children or is of BASIC type
+		if len(state.Children) == 0 || state.Type == sc.StateTypeBasic {
+			leafStates = append(leafStates, stateRef)
 		}
 	}
 
-	// Filter out the root state from the result
-	var filteredStates []StateLabel
-	for _, state := range activeStates {
-		if state != RootState {
-			filteredStates = append(filteredStates, state)
-		}
-	}
+	return leafStates
+}
 
-	return filteredStates, nil
+// IsHistoryState returns true if the given state is a history pseudostate.
+func (s *Statechart) IsHistoryState(state StateLabel) (bool, error) {
+	stateObj, err := s.findState(state)
+	if err != nil {
+		return false, err
+	}
+	return stateObj.IsHistory, nil
+}
+
+// GetHistoryType returns the history type (shallow or deep) for a history state.
+func (s *Statechart) GetHistoryType(state StateLabel) (sc.HistoryType, error) {
+	stateObj, err := s.findState(state)
+	if err != nil {
+		return sc.HistoryType_HISTORY_TYPE_UNSPECIFIED, err
+	}
+	if !stateObj.IsHistory {
+		return sc.HistoryType_HISTORY_TYPE_UNSPECIFIED, fmt.Errorf("state %s is not a history state", state)
+	}
+	return stateObj.HistoryType, nil
 }

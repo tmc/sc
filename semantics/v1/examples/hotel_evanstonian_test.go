@@ -110,7 +110,7 @@ func TestHotelEvanstonianTransitions(t *testing.T) {
 	chart := HotelEvanstonianStatechart()
 
 	// Test that we have the expected number of transitions
-	expectedTransitionCount := 20 // Based on the actual transitions defined in the statechart
+	expectedTransitionCount := 23 // Based on the actual transitions defined in the statechart
 	if len(chart.Transitions) != expectedTransitionCount {
 		t.Errorf("Expected %d transitions, got %d", expectedTransitionCount, len(chart.Transitions))
 	}
@@ -137,7 +137,7 @@ func TestHotelEvanstonianTransitions(t *testing.T) {
 		"DeliveryComplete",
 		"NoMoreOrders",
 		"MoreOrdersExist",
-		"CancelOrder",
+		"CancelOrderFromOrderReceived",
 	}
 
 	for _, transitionName := range expectedTransitions {

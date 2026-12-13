@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/tmc/sc"
-	"golang.org/x/exp/slices"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -65,10 +64,15 @@ type ProcessedEvent struct {
 	ID string
 }
 
-// EventProcessor manages event processing for a statechart machine
+// EventProcessor queues events for a machine and processes them one at a
+// time on its own goroutine. Each event is processed as MachineWrapper.Step
+// processes it: one macrostep under SCXML rules, running actions and
+// settling eventless transitions and done events.
 type EventProcessor struct {
 	// machine is the statechart machine this processor handles
 	machine *sc.Machine
+	// engine takes transitions on machine; nil if machine has no statechart
+	engine *MachineWrapper
 	// queue is the priority event queue
 	queue *EventQueue
 	// tracing enables event tracing
@@ -87,6 +91,8 @@ type EventProcessor struct {
 	cancel context.CancelFunc
 	// wg tracks running goroutines
 	wg sync.WaitGroup
+	// machineMutex protects machine access
+	machineMutex sync.RWMutex
 }
 
 // EventQueue implements a thread-safe priority queue for events
@@ -94,6 +100,7 @@ type EventQueue struct {
 	events []ProcessedEvent
 	mutex  sync.RWMutex
 	cond   *sync.Cond
+	closed bool
 }
 
 // EventTrace represents trace information for event processing
@@ -135,8 +142,8 @@ func (f *ConditionalFilter) Name() string {
 func NewEventProcessor(machine *sc.Machine) *EventProcessor {
 	ctx, cancel := context.WithCancel(context.Background())
 	queue := NewEventQueue()
-	
-	return &EventProcessor{
+
+	ep := &EventProcessor{
 		machine: machine,
 		queue:   queue,
 		ctx:     ctx,
@@ -144,6 +151,23 @@ func NewEventProcessor(machine *sc.Machine) *EventProcessor {
 		trace:   make([]EventTrace, 0),
 		filters: make([]EventFilter, 0),
 	}
+	if machine != nil && machine.Statechart != nil {
+		ep.engine = &MachineWrapper{
+			Machine:    machine,
+			statechart: NewStatechart(machine.Statechart),
+			entered:    true,
+			observe:    ep.traceStates,
+		}
+		// Complete a configuration given as leaves, so that it names
+		// every active state.
+		if c := machine.Configuration; c != nil {
+			if full, err := DefaultCompletion(ep.engine.statechart, c); err == nil {
+				full.History = c.History
+				machine.Configuration = full
+			}
+		}
+	}
+	return ep
 }
 
 // NewEventQueue creates a new event queue
@@ -155,8 +179,13 @@ func NewEventQueue() *EventQueue {
 	return eq
 }
 
-// Start starts the event processor
+// Start marks the machine running and starts processing events.
 func (ep *EventProcessor) Start() {
+	if ep.machine != nil {
+		ep.machineMutex.Lock()
+		ep.machine.State = sc.MachineStateRunning
+		ep.machineMutex.Unlock()
+	}
 	ep.wg.Add(1)
 	go ep.processLoop()
 }
@@ -220,64 +249,64 @@ func (ep *EventProcessor) RemoveFilter(name string) {
 // SendEvent sends an external event to the processor
 func (ep *EventProcessor) SendEvent(eventLabel string, data *structpb.Struct) error {
 	event := &ProcessedEvent{
-		Event: &sc.Event{Label: eventLabel},
-		Type:  EventTypeExternal,
-		Priority: PriorityNormal,
+		Event:     &sc.Event{Label: eventLabel},
+		Type:      EventTypeExternal,
+		Priority:  PriorityNormal,
 		Timestamp: time.Now(),
-		Data: data,
-		Source: "external",
-		ID: fmt.Sprintf("ext_%d_%s", time.Now().UnixNano(), eventLabel),
+		Data:      data,
+		Source:    "external",
+		ID:        fmt.Sprintf("ext_%d_%s", time.Now().UnixNano(), eventLabel),
 	}
-	
+
 	return ep.queue.Enqueue(*event)
 }
 
 // SendEventWithPriority sends an event with specified priority
 func (ep *EventProcessor) SendEventWithPriority(eventLabel string, priority EventPriority, data *structpb.Struct) error {
 	event := &ProcessedEvent{
-		Event: &sc.Event{Label: eventLabel},
-		Type:  EventTypeExternal,
-		Priority: priority,
+		Event:     &sc.Event{Label: eventLabel},
+		Type:      EventTypeExternal,
+		Priority:  priority,
 		Timestamp: time.Now(),
-		Data: data,
-		Source: "external",
-		ID: fmt.Sprintf("ext_%d_%s", time.Now().UnixNano(), eventLabel),
+		Data:      data,
+		Source:    "external",
+		ID:        fmt.Sprintf("ext_%d_%s", time.Now().UnixNano(), eventLabel),
 	}
-	
+
 	return ep.queue.Enqueue(*event)
 }
 
-// generateInternalEvent creates internal events for state entry/exit
-func (ep *EventProcessor) generateInternalEvent(eventType EventType, stateName string, data *structpb.Struct) {
-	var eventLabel string
-	switch eventType {
-	case EventTypeEntry:
-		eventLabel = fmt.Sprintf("entry_%s", stateName)
-	case EventTypeExit:
-		eventLabel = fmt.Sprintf("exit_%s", stateName)
-	default:
-		eventLabel = fmt.Sprintf("internal_%s", stateName)
+// traceStates records the states a microstep exited and entered as
+// exit and entry events in the trace.
+func (ep *EventProcessor) traceStates(exited, entered []string) {
+	for _, st := range exited {
+		ep.addTrace(stateEvent(EventTypeExit, st), "exited", nil, nil, nil, nil)
 	}
-	
-	event := ProcessedEvent{
-		Event: &sc.Event{Label: eventLabel},
-		Type:  eventType,
-		Priority: PriorityHigh,
-		Timestamp: time.Now(),
-		Data: data,
-		Source: "internal",
-		TargetStates: []string{stateName},
-		ID: fmt.Sprintf("int_%d_%s", time.Now().UnixNano(), eventLabel),
+	for _, st := range entered {
+		ep.addTrace(stateEvent(EventTypeEntry, st), "entered", nil, nil, nil, nil)
 	}
-	
-	// Internal events bypass filtering
-	ep.queue.EnqueueInternal(event)
+}
+
+func stateEvent(eventType EventType, state string) ProcessedEvent {
+	label := "entry_" + state
+	if eventType == EventTypeExit {
+		label = "exit_" + state
+	}
+	return ProcessedEvent{
+		Event:        &sc.Event{Label: label},
+		Type:         eventType,
+		Priority:     PriorityHigh,
+		Timestamp:    time.Now(),
+		Source:       "internal",
+		TargetStates: []string{state},
+		ID:           fmt.Sprintf("int_%d_%s", time.Now().UnixNano(), label),
+	}
 }
 
 // processLoop is the main event processing loop
 func (ep *EventProcessor) processLoop() {
 	defer ep.wg.Done()
-	
+
 	for {
 		select {
 		case <-ep.ctx.Done():
@@ -287,7 +316,7 @@ func (ep *EventProcessor) processLoop() {
 			if !ok {
 				return // Queue is closed
 			}
-			
+
 			ep.processEvent(event)
 		}
 	}
@@ -295,227 +324,51 @@ func (ep *EventProcessor) processLoop() {
 
 // processEvent processes a single event
 func (ep *EventProcessor) processEvent(event ProcessedEvent) {
+	ep.machineMutex.Lock()
+	defer ep.machineMutex.Unlock()
+
 	// Apply filters
 	if !ep.applyFilters(event) {
 		ep.addTrace(event, "filtered", nil, nil, nil, nil)
 		return
 	}
-	
+
 	// Record initial state
 	initialStates := ep.getCurrentStateLabels()
-	
-	// Process the event based on type
+
 	var transitions []string
-	var finalStates []string
 	var err error
-	
 	switch event.Type {
-	case EventTypeExternal:
-		transitions, finalStates, err = ep.handleExternalEvent(event)
-	case EventTypeInternal, EventTypeEntry, EventTypeExit:
-		transitions, finalStates, err = ep.handleInternalEvent(event)
-	case EventTypeTimeout:
-		transitions, finalStates, err = ep.handleTimeoutEvent(event)
+	case EventTypeExternal, EventTypeInternal, EventTypeTimeout:
+		transitions, err = ep.step(event.Event.Label)
+	case EventTypeEntry, EventTypeExit:
+		// Entry and exit are recorded as the processor takes transitions;
+		// as queued events they do nothing.
 	default:
 		err = fmt.Errorf("unknown event type: %v", event.Type)
 	}
-	
-	// Add trace
-	ep.addTrace(event, "processed", initialStates, finalStates, transitions, err)
+
+	ep.addTrace(event, "processed", initialStates, ep.getCurrentStateLabels(), transitions, err)
 }
 
-// handleExternalEvent processes external events
-func (ep *EventProcessor) handleExternalEvent(event ProcessedEvent) ([]string, []string, error) {
-	currentStates := ep.getCurrentStateLabels()
-	executedTransitions := make([]string, 0)
-	
-	// Find enabled transitions for this event
-	enabledTransitions := ep.findEnabledTransitions(event.Event.Label, currentStates)
-	
-	if len(enabledTransitions) == 0 {
-		return nil, currentStates, nil // No transition, stay in current state
+// step processes one event on the machine and returns the labels of the
+// transitions it took (assumes machineMutex is held).
+func (ep *EventProcessor) step(event string) ([]string, error) {
+	if ep.engine == nil {
+		return nil, fmt.Errorf("machine has no statechart")
 	}
-	
-	// Execute transitions based on priority and consistency
-	for _, transition := range enabledTransitions {
-		if ep.canExecuteTransition(transition, currentStates) {
-			err := ep.executeTransition(transition, event)
-			if err != nil {
-				return executedTransitions, ep.getCurrentStateLabels(), err
-			}
-			executedTransitions = append(executedTransitions, transition.Label)
-			
-			// Update current states for next iteration
-			currentStates = ep.getCurrentStateLabels()
+	if ep.machine.State != sc.MachineStateRunning {
+		return nil, fmt.Errorf("machine is not running")
+	}
+	n := len(ep.machine.StepHistory)
+	_, err := ep.engine.step(newChartIndex(ep.engine.statechart.RootState), event, nil)
+	var labels []string
+	for _, st := range ep.machine.StepHistory[n:] {
+		for _, t := range st.Transitions {
+			labels = append(labels, t.Label)
 		}
 	}
-	
-	return executedTransitions, ep.getCurrentStateLabels(), nil
-}
-
-// handleInternalEvent processes internal events
-func (ep *EventProcessor) handleInternalEvent(event ProcessedEvent) ([]string, []string, error) {
-	// Internal events are processed differently based on their type
-	switch event.Type {
-	case EventTypeEntry:
-		// Handle entry actions
-		return ep.handleEntryEvent(event)
-	case EventTypeExit:
-		// Handle exit actions
-		return ep.handleExitEvent(event)
-	default:
-		// General internal events
-		return ep.handleExternalEvent(event) // Reuse external event logic
-	}
-}
-
-// handleTimeoutEvent processes timeout events
-func (ep *EventProcessor) handleTimeoutEvent(event ProcessedEvent) ([]string, []string, error) {
-	// Timeout events are treated like external events but with special handling
-	return ep.handleExternalEvent(event)
-}
-
-// handleEntryEvent processes entry events
-func (ep *EventProcessor) handleEntryEvent(event ProcessedEvent) ([]string, []string, error) {
-	currentStates := ep.getCurrentStateLabels()
-	// Entry events don't cause transitions, they execute entry actions
-	// For now, we just return the current states
-	return nil, currentStates, nil
-}
-
-// handleExitEvent processes exit events
-func (ep *EventProcessor) handleExitEvent(event ProcessedEvent) ([]string, []string, error) {
-	currentStates := ep.getCurrentStateLabels()
-	// Exit events don't cause transitions, they execute exit actions
-	// For now, we just return the current states
-	return nil, currentStates, nil
-}
-
-// findEnabledTransitions finds all transitions enabled by the given event
-func (ep *EventProcessor) findEnabledTransitions(eventLabel string, currentStates []string) []*sc.Transition {
-	var enabled []*sc.Transition
-	
-	for _, transition := range ep.machine.Statechart.Transitions {
-		if transition.Event == eventLabel {
-			// Check if any of the transition's source states are currently active
-			for _, fromState := range transition.From {
-				if slices.Contains(currentStates, fromState) {
-					enabled = append(enabled, transition)
-					break
-				}
-			}
-		}
-	}
-	
-	// Sort by priority (first defined transition has higher priority)
-	sort.Slice(enabled, func(i, j int) bool {
-		// Find indices in the original transitions slice
-		iIndex := ep.findTransitionIndex(enabled[i])
-		jIndex := ep.findTransitionIndex(enabled[j])
-		return iIndex < jIndex
-	})
-	
-	return enabled
-}
-
-// findTransitionIndex finds the index of a transition in the statechart
-func (ep *EventProcessor) findTransitionIndex(transition *sc.Transition) int {
-	for i, t := range ep.machine.Statechart.Transitions {
-		if t == transition {
-			return i
-		}
-	}
-	return -1
-}
-
-// canExecuteTransition checks if a transition can be executed
-func (ep *EventProcessor) canExecuteTransition(transition *sc.Transition, currentStates []string) bool {
-	// Check if source state is active
-	sourceActive := false
-	for _, fromState := range transition.From {
-		if slices.Contains(currentStates, fromState) {
-			sourceActive = true
-			break
-		}
-	}
-	
-	if !sourceActive {
-		return false
-	}
-	
-	// Check guard condition if present
-	if transition.Guard != nil && transition.Guard.Expression != "" {
-		// For now, we'll assume all guards are true
-		// In a full implementation, this would evaluate the guard expression
-		return true
-	}
-	
-	return true
-}
-
-// executeTransition executes a transition
-func (ep *EventProcessor) executeTransition(transition *sc.Transition, event ProcessedEvent) error {
-	if ep.machine.Configuration == nil || len(ep.machine.Configuration.States) == 0 {
-		return fmt.Errorf("invalid machine configuration")
-	}
-	
-	// Find the current state that matches the transition source
-	var sourceStateIndex = -1
-	for i, stateRef := range ep.machine.Configuration.States {
-		for _, fromState := range transition.From {
-			if stateRef.Label == fromState {
-				sourceStateIndex = i
-				break
-			}
-		}
-		if sourceStateIndex >= 0 {
-			break
-		}
-	}
-	
-	if sourceStateIndex < 0 {
-		return fmt.Errorf("source state not found in configuration")
-	}
-	
-	// Generate exit events for the source state
-	sourceState := ep.machine.Configuration.States[sourceStateIndex].Label
-	ep.generateInternalEvent(EventTypeExit, sourceState, event.Data)
-	
-	// Update the machine configuration
-	if len(transition.To) > 0 {
-		ep.machine.Configuration.States[sourceStateIndex].Label = transition.To[0]
-		
-		// Generate entry events for the target state
-		targetState := transition.To[0]
-		ep.generateInternalEvent(EventTypeEntry, targetState, event.Data)
-	}
-	
-	// Execute transition actions
-	for _, action := range transition.Actions {
-		err := ep.executeAction(action, event)
-		if err != nil {
-			return fmt.Errorf("failed to execute action %s: %w", action.Label, err)
-		}
-	}
-	
-	// Update context if present
-	if ep.machine.Context != nil && ep.machine.Context.Fields != nil {
-		if countValue, exists := ep.machine.Context.Fields["count"]; exists {
-			if count, ok := countValue.GetKind().(*structpb.Value_NumberValue); ok {
-				newCount := structpb.NewNumberValue(count.NumberValue + 1)
-				ep.machine.Context.Fields["count"] = newCount
-			}
-		}
-	}
-	
-	return nil
-}
-
-// executeAction executes a transition action
-func (ep *EventProcessor) executeAction(action *sc.Action, event ProcessedEvent) error {
-	// For now, actions are just logged
-	// In a full implementation, this would execute the actual action logic
-	return nil
+	return labels, err
 }
 
 // getCurrentStateLabels returns the labels of currently active states
@@ -523,7 +376,7 @@ func (ep *EventProcessor) getCurrentStateLabels() []string {
 	if ep.machine.Configuration == nil {
 		return nil
 	}
-	
+
 	labels := make([]string, len(ep.machine.Configuration.States))
 	for i, state := range ep.machine.Configuration.States {
 		labels[i] = state.Label
@@ -531,11 +384,34 @@ func (ep *EventProcessor) getCurrentStateLabels() []string {
 	return labels
 }
 
+// GetConfiguration returns the current configuration of the machine in a thread-safe manner
+func (ep *EventProcessor) GetConfiguration() *sc.Configuration {
+	ep.machineMutex.RLock()
+	defer ep.machineMutex.RUnlock()
+
+	if ep.machine == nil || ep.machine.Configuration == nil {
+		return nil
+	}
+
+	// Create a deep copy to avoid races on the returned object
+	config := &sc.Configuration{
+		States: make([]*sc.StateRef, len(ep.machine.Configuration.States)),
+	}
+
+	for i, state := range ep.machine.Configuration.States {
+		config.States[i] = &sc.StateRef{
+			Label: state.Label,
+		}
+	}
+
+	return config
+}
+
 // applyFilters applies all registered filters to an event
 func (ep *EventProcessor) applyFilters(event ProcessedEvent) bool {
 	ep.filterMutex.RLock()
 	defer ep.filterMutex.RUnlock()
-	
+
 	for _, filter := range ep.filters {
 		if !filter.Filter(event, ep.machine) {
 			return false
@@ -545,14 +421,16 @@ func (ep *EventProcessor) applyFilters(event ProcessedEvent) bool {
 }
 
 // addTrace adds a trace entry if tracing is enabled
+const maxTraceSize = 10000 // Maximum number of trace entries to keep
+
 func (ep *EventProcessor) addTrace(event ProcessedEvent, action string, fromStates, toStates, transitions []string, err error) {
 	if !ep.tracing {
 		return
 	}
-	
+
 	ep.traceMutex.Lock()
 	defer ep.traceMutex.Unlock()
-	
+
 	trace := EventTrace{
 		Event:       event,
 		Timestamp:   time.Now(),
@@ -562,15 +440,26 @@ func (ep *EventProcessor) addTrace(event ProcessedEvent, action string, fromStat
 		Transitions: transitions,
 		Error:       err,
 	}
-	
+
 	ep.trace = append(ep.trace, trace)
+
+	// Prevent unbounded growth by keeping only the most recent traces
+	if len(ep.trace) > maxTraceSize {
+		// Keep the second half to maintain continuity
+		copy(ep.trace, ep.trace[maxTraceSize/2:])
+		ep.trace = ep.trace[:maxTraceSize/2]
+	}
 }
 
 // Enqueue adds an event to the queue
 func (eq *EventQueue) Enqueue(event ProcessedEvent) error {
 	eq.mutex.Lock()
 	defer eq.mutex.Unlock()
-	
+
+	if eq.closed {
+		return fmt.Errorf("queue is closed")
+	}
+
 	eq.events = append(eq.events, event)
 	eq.sortEvents()
 	eq.cond.Signal()
@@ -581,7 +470,11 @@ func (eq *EventQueue) Enqueue(event ProcessedEvent) error {
 func (eq *EventQueue) EnqueueInternal(event ProcessedEvent) error {
 	eq.mutex.Lock()
 	defer eq.mutex.Unlock()
-	
+
+	if eq.closed {
+		return fmt.Errorf("queue is closed")
+	}
+
 	// Internal events go to the front based on priority
 	eq.events = append(eq.events, event)
 	eq.sortEvents()
@@ -593,18 +486,18 @@ func (eq *EventQueue) EnqueueInternal(event ProcessedEvent) error {
 func (eq *EventQueue) Dequeue(ctx context.Context) (ProcessedEvent, bool) {
 	eq.mutex.Lock()
 	defer eq.mutex.Unlock()
-	
-	for len(eq.events) == 0 {
+
+	for len(eq.events) == 0 && !eq.closed {
 		// Check if context is done before waiting
 		select {
 		case <-ctx.Done():
 			return ProcessedEvent{}, false
 		default:
 		}
-		
+
 		// Wait for an event to be available
 		eq.cond.Wait()
-		
+
 		// Check context again after waking up
 		select {
 		case <-ctx.Done():
@@ -612,11 +505,11 @@ func (eq *EventQueue) Dequeue(ctx context.Context) (ProcessedEvent, bool) {
 		default:
 		}
 	}
-	
+
 	if len(eq.events) == 0 {
 		return ProcessedEvent{}, false
 	}
-	
+
 	event := eq.events[0]
 	eq.events = eq.events[1:]
 	return event, true
@@ -626,6 +519,7 @@ func (eq *EventQueue) Dequeue(ctx context.Context) (ProcessedEvent, bool) {
 func (eq *EventQueue) Close() {
 	eq.mutex.Lock()
 	defer eq.mutex.Unlock()
+	eq.closed = true
 	eq.cond.Broadcast()
 }
 

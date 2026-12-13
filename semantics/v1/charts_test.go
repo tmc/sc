@@ -248,38 +248,3 @@ func TestStatechart_getParent(t *testing.T) {
 		})
 	}
 }
-
-func TestStatechart_defaultCompletion(t *testing.T) {
-	tests := []struct {
-		name    string
-		states  []StateLabel
-		want    []StateLabel
-		wantErr bool
-	}{
-		{
-			name:    "Default completion of On",
-			states:  []StateLabel{"On"},
-			want:    []StateLabel{"On", "Turnstile Control", "Blocked", "Card Reader Control", "Ready"},
-			wantErr: false,
-		},
-		{
-			name:    "Default completion of inconsistent states",
-			states:  []StateLabel{"On", "Off"},
-			want:    nil,
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := exampleStatechart1.defaultCompletion(tt.states...)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Statechart.defaultCompletion() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("Statechart.defaultCompletion() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}

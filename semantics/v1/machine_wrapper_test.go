@@ -107,7 +107,7 @@ func TestMachineWrapperGuardEvaluation(t *testing.T) {
 
 	// Test guard evaluation
 	guard1 := &sc.Guard{Expression: "context.count < 5"}
-	result1, err := machine.evaluateGuard(guard1)
+	result1, err := machine.evaluateGuard(guard1, "")
 	if err != nil {
 		t.Errorf("Guard evaluation failed: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestMachineWrapperGuardEvaluation(t *testing.T) {
 	}
 
 	guard2 := &sc.Guard{Expression: "context.count >= 5"}
-	result2, err := machine.evaluateGuard(guard2)
+	result2, err := machine.evaluateGuard(guard2, "")
 	if err != nil {
 		t.Errorf("Guard evaluation failed: %v", err)
 	}
@@ -233,8 +233,8 @@ func TestMachineWrapperReset(t *testing.T) {
 	}
 
 	context := machine.GetContext()
-	if len(context.Fields) != 0 {
-		t.Errorf("Expected context to be empty after reset, got %v", context.Fields)
+	if got := context.Fields["count"].GetNumberValue(); len(context.Fields) != 1 || got != 5 {
+		t.Errorf("Expected initial context after reset, got %v", context.Fields)
 	}
 
 	history := machine.GetStepHistory()

@@ -3,6 +3,7 @@ package semantics
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -79,12 +80,8 @@ func TestEventProcessorIntegration(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 
 		// Check state transition
-		if len(machine.Configuration.States) == 0 {
-			t.Fatal("No states in configuration")
-		}
-
-		if machine.Configuration.States[0].Label != "StateB" {
-			t.Errorf("Expected state 'StateB', got '%s'", machine.Configuration.States[0].Label)
+		if got := activeLabels(processor.GetConfiguration()); !slices.Contains(got, "StateB") {
+			t.Errorf("configuration = %v, want it to contain StateB", got)
 		}
 	})
 

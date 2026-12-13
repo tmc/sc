@@ -95,8 +95,8 @@ func TestEventHandling(t *testing.T) {
 				t.Errorf("Expected transition: %v, got: %v", tt.expectTransition, transitioned)
 			}
 
-			if machine.Configuration.States[0].Label != tt.expectedState {
-				t.Errorf("Expected state %s, got %s", tt.expectedState, machine.Configuration.States[0].Label)
+			if got := activeLabels(machine.Configuration); len(got) != 1 || got[0] != tt.expectedState {
+				t.Errorf("Expected state %s, got %v", tt.expectedState, got)
 			}
 
 			count, ok := machine.Context.Fields["count"].GetKind().(*structpb.Value_NumberValue)

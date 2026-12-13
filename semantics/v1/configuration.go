@@ -8,9 +8,11 @@ import (
 )
 
 // ValidateConfiguration checks if a configuration is valid according to the following rules:
+// 0. The root is in C, and no history pseudostate is.
 // 1. For each AND-state (parallel state) in C, all its children are in C.
 // 2. For each OR-state (normal state) in C, exactly one of its children is in C.
 // 3. If a state is in C, then its parent is in C (except for the root).
+// History pseudostates are not counted as children in rules 1 and 2.
 func ValidateConfiguration(statechart *Statechart, config *sc.Configuration) error {
 	if statechart == nil || statechart.RootState == nil || config == nil {
 		return fmt.Errorf("invalid input: statechart or configuration is nil")
@@ -22,6 +24,9 @@ func ValidateConfiguration(statechart *Statechart, config *sc.Configuration) err
 			stateMap[state.Label] = true
 		}
 	}
+	if !stateMap[statechart.RootState.Label] {
+		return fmt.Errorf("configuration does not contain the root %s", statechart.RootState.Label)
+	}
 
 	var validateState func(*sc.State) error
 	validateState = func(state *sc.State) error {
@@ -32,12 +37,21 @@ func ValidateConfiguration(statechart *Statechart, config *sc.Configuration) err
 		if !stateMap[state.Label] {
 			return nil // State not in configuration, which is valid
 		}
+		if state.IsHistory {
+			return fmt.Errorf("history state %s is in the configuration", state.Label)
+		}
 
 		switch state.Type {
 		case sc.StateTypeParallel:
 			for _, child := range state.Children {
 				if child == nil {
 					return fmt.Errorf("encountered nil child state in %s", state.Label)
+				}
+				if child.IsHistory {
+					if stateMap[child.Label] {
+						return fmt.Errorf("history state %s is in the configuration", child.Label)
+					}
+					continue
 				}
 				if !stateMap[child.Label] {
 					return fmt.Errorf("child %s of AND-state %s is not in the configuration", child.Label, state.Label)
@@ -59,7 +73,7 @@ func ValidateConfiguration(statechart *Statechart, config *sc.Configuration) err
 					}
 				}
 			}
-			if len(state.Children) > 0 && activeChildren != 1 {
+			if hasSubstates(state) && activeChildren != 1 {
 				return fmt.Errorf("OR-state %s has %d active children, expected exactly 1", state.Label, activeChildren)
 			}
 		}
@@ -170,14 +184,14 @@ func DefaultCompletion(statechart *Statechart, config *sc.Configuration) (*sc.Co
 		if state == nil {
 			return fmt.Errorf("encountered nil state")
 		}
-		if completed[state.Label] {
-		} else {
-			completed[state.Label] = true
-		}
+		completed[state.Label] = true
 
 		switch state.Type {
 		case sc.StateTypeParallel:
 			for _, child := range state.Children {
+				if child.IsHistory {
+					continue
+				}
 				if err := complete(child); err != nil {
 					return err
 				}
@@ -191,7 +205,6 @@ func DefaultCompletion(statechart *Statechart, config *sc.Configuration) (*sc.Co
 						if err := complete(child); err != nil {
 							return err
 						}
-						break
 					}
 				}
 				if !hasActiveChild {
@@ -209,34 +222,30 @@ func DefaultCompletion(statechart *Statechart, config *sc.Configuration) (*sc.Co
 		return nil
 	}
 
-	// Complete all states in the initial configuration and their descendants
+	// Close the set under parents first (rule 4), so that rule 3 sees the
+	// children an OR-state already has before it adds a default one.
 	for _, stateRef := range config.States {
-		if stateRef != nil {
-			state, err := statechart.findState(StateLabel(stateRef.Label))
+		if stateRef == nil {
+			continue
+		}
+		label := stateRef.Label
+		if _, err := statechart.findState(StateLabel(label)); err != nil {
+			return nil, fmt.Errorf("failed to find state %s: %w", label, err)
+		}
+		for label != statechart.RootState.Label {
+			parent, err := statechart.GetParent(StateLabel(label))
 			if err != nil {
-				return nil, fmt.Errorf("failed to find state %s: %w", stateRef.Label, err)
+				return nil, fmt.Errorf("failed to get parent of %s: %w", label, err)
 			}
-			if err := complete(state); err != nil {
-				return nil, err
-			}
+			completed[parent.Label] = true
+			label = parent.Label
 		}
 	}
 
-	// Ensure all parents are completed
-	for label := range completed {
-		state, err := statechart.findState(StateLabel(label))
-		if err != nil {
-			return nil, fmt.Errorf("failed to find state %s: %w", label, err)
-		}
-		for state != statechart.RootState {
-			parent, err := statechart.GetParent(StateLabel(state.Label))
-			if err != nil {
-				return nil, fmt.Errorf("failed to get parent of %s: %w", state.Label, err)
-			}
-			if err := complete(parent); err != nil {
-				return nil, err
-			}
-			state = parent
+	// Complete downward from the root. An empty set stays empty.
+	if len(completed) > 0 {
+		if err := complete(statechart.RootState); err != nil {
+			return nil, err
 		}
 	}
 
@@ -254,9 +263,10 @@ func DefaultCompletion(statechart *Statechart, config *sc.Configuration) (*sc.Co
 
 // findDefaultChild returns the default (initial) child of a given state.
 // It returns nil if the state has no children or no default child.
+// A history pseudostate is never a default child.
 func findDefaultChild(state *sc.State) *sc.State {
 	for _, child := range state.Children {
-		if child.IsInitial {
+		if child.IsInitial && !child.IsHistory {
 			return child
 		}
 	}

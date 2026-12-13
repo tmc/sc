@@ -50,8 +50,8 @@ func TestExecuteTransitions(t *testing.T) {
 	}
 
 	// Check new configuration
-	if len(result.NewConfig.States) != 1 || result.NewConfig.States[0].Label != "On" {
-		t.Errorf("Expected configuration [On], got %v", result.NewConfig.States)
+	if got := activeLabels(result.NewConfig); len(got) != 1 || got[0] != "On" {
+		t.Errorf("Expected configuration [On], got %v", got)
 	}
 
 	// Check context was updated
@@ -486,17 +486,17 @@ func TestTransitionPriority(t *testing.T) {
 		},
 	})
 
-	// Test priority calculation
-	priority1 := statechart.calculateTransitionPriority(statechart.Transitions[0]) // from A11
-	priority2 := statechart.calculateTransitionPriority(statechart.Transitions[1]) // from A1
-	priority3 := statechart.calculateTransitionPriority(statechart.Transitions[2]) // from A
-
-	if priority1 <= priority2 {
-		t.Errorf("Expected transition from A11 to have higher priority than from A1")
+	// The deepest source preempts its ancestors.
+	config, err := statechart.InitialConfiguration()
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	if priority2 <= priority3 {
-		t.Errorf("Expected transition from A1 to have higher priority than from A")
+	got, err := statechart.ResolveConflicts(statechart.Transitions, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Label != "t1" {
+		t.Errorf("ResolveConflicts = %v, want [t1]", got)
 	}
 }
 

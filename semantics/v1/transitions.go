@@ -2,7 +2,6 @@ package semantics
 
 import (
 	"fmt"
-	"sort"
 	"sync"
 
 	"github.com/tmc/sc"
@@ -77,12 +76,14 @@ func (s *Statechart) ExecuteTransitions(config *sc.Configuration, context *struc
 func (s *Statechart) FindEnabledTransitions(config *sc.Configuration, context *structpb.Struct, event string) ([]*sc.Transition, error) {
 	var enabled []*sc.Transition
 
-	// Get active states from configuration
-	activeStates := make(map[string]bool)
-	for _, stateRef := range config.States {
-		if stateRef != nil {
-			activeStates[stateRef.Label] = true
-		}
+	active := s.activeSet(config)
+
+	// Create event object for guard evaluation
+	eventObj := &sc.Event{
+		Label: event,
+		Parameters: &structpb.Struct{
+			Fields: make(map[string]*structpb.Value),
+		},
 	}
 
 	// Check each transition
@@ -91,21 +92,14 @@ func (s *Statechart) FindEnabledTransitions(config *sc.Configuration, context *s
 			continue
 		}
 
-		// Check if transition source is active
-		isSourceActive := false
-		for _, sourceLabel := range transition.From {
-			if activeStates[sourceLabel] {
-				isSourceActive = true
-				break
-			}
-		}
-
-		if !isSourceActive {
+		// A transition with several sources is a join: every source
+		// must be active.
+		if len(transition.From) == 0 || !allActive(transition.From, active) {
 			continue
 		}
 
-		// Evaluate guard condition
-		guardPasses, err := s.EvaluateGuard(transition.Guard, context)
+		// Evaluate guard condition with full context
+		guardPasses, err := s.EvaluateGuardWithTransition(transition.Guard, context, eventObj, transition)
 		if err != nil {
 			return nil, fmt.Errorf("failed to evaluate guard for transition %s: %w", transition.Label, err)
 		}
@@ -118,349 +112,105 @@ func (s *Statechart) FindEnabledTransitions(config *sc.Configuration, context *s
 	return enabled, nil
 }
 
-// ResolveConflicts resolves conflicts among enabled transitions.
-// This implements priority-based conflict resolution following Harel's semantics.
+// ResolveConflicts returns the transitions to take from those enabled in
+// config, following the SCXML algorithm MachineWrapper.Step uses: a
+// transition from a state preempts a conflicting one from its ancestor, a
+// higher Priority preempts a lower one, and otherwise the first in document
+// order wins. Transitions conflict when their exit sets intersect.
 func (s *Statechart) ResolveConflicts(transitions []*sc.Transition, config *sc.Configuration) ([]*sc.Transition, error) {
 	if len(transitions) <= 1 {
 		return transitions, nil
 	}
-
-	// Group transitions by their source states for conflict analysis
-	var nonConflictingTransitions []*sc.Transition
-
-	// First, we need to identify which transitions are actually in conflict
-	// Transitions are in conflict if they share source states or if their execution
-	// would result in an inconsistent configuration
-	conflicts := s.identifyConflicts(transitions, config)
-
-	if len(conflicts) == 0 {
-		// No conflicts, all transitions can be executed
-		return transitions, nil
+	docOrder := make(map[*sc.Transition]int, len(s.Transitions))
+	for i, t := range s.Transitions {
+		docOrder[t] = i
 	}
-
-	// Resolve conflicts using priority rules:
-	// 1. Transitions from deeper states have higher priority (inner-to-outer precedence)
-	// 2. Among transitions at the same level, use source state ordering
-	resolved := s.resolveUsingPriority(transitions, conflicts)
-
-	for _, transition := range resolved {
-		nonConflictingTransitions = append(nonConflictingTransitions, transition)
-	}
-
-	return nonConflictingTransitions, nil
+	return newChartIndex(s.RootState).selectTransitions(transitions, s.activeSet(config), docOrder), nil
 }
 
-// identifyConflicts identifies conflicts between transitions.
-func (s *Statechart) identifyConflicts(transitions []*sc.Transition, config *sc.Configuration) [][]int {
-	var conflicts [][]int
-
-	for i := 0; i < len(transitions); i++ {
-		for j := i + 1; j < len(transitions); j++ {
-			if s.areInConflict(transitions[i], transitions[j], config) {
-				conflicts = append(conflicts, []int{i, j})
-			}
+// activeSet returns the labels in config and the root.
+func (s *Statechart) activeSet(config *sc.Configuration) map[string]bool {
+	active := map[string]bool{s.RootState.Label: true}
+	for _, r := range config.States {
+		if r != nil {
+			active[r.Label] = true
 		}
 	}
-
-	return conflicts
+	return active
 }
 
-// areInConflict determines if two transitions are in conflict.
-func (s *Statechart) areInConflict(t1, t2 *sc.Transition, config *sc.Configuration) bool {
-	// Check if transitions share source states
-	for _, src1 := range t1.From {
-		for _, src2 := range t2.From {
-			if src1 == src2 {
-				return true
-			}
-		}
-	}
-
-	// Check if source states are ancestrally related
-	for _, src1 := range t1.From {
-		for _, src2 := range t2.From {
-			related, err := s.AncestrallyRelated(StateLabel(src1), StateLabel(src2))
-			if err == nil && related {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// resolveUsingPriority resolves conflicts using priority rules.
-func (s *Statechart) resolveUsingPriority(transitions []*sc.Transition, conflicts [][]int) []*sc.Transition {
-	if len(conflicts) == 0 {
-		return transitions
-	}
-
-	// Create priority scores for each transition
-	priorities := make([]int, len(transitions))
-	for i, transition := range transitions {
-		priorities[i] = s.calculateTransitionPriority(transition)
-	}
-
-	// Mark transitions to exclude based on conflicts
-	excluded := make(map[int]bool)
-	for _, conflict := range conflicts {
-		i, j := conflict[0], conflict[1]
-		if priorities[i] > priorities[j] {
-			excluded[j] = true
-		} else if priorities[j] > priorities[i] {
-			excluded[i] = true
-		} else {
-			// Same priority, use lexicographic ordering of source states
-			if s.compareLexicographically(transitions[i], transitions[j]) < 0 {
-				excluded[j] = true
-			} else {
-				excluded[i] = true
-			}
-		}
-	}
-
-	// Return non-excluded transitions
-	var result []*sc.Transition
-	for i, transition := range transitions {
-		if !excluded[i] {
-			result = append(result, transition)
-		}
-	}
-
-	return result
-}
-
-// calculateTransitionPriority calculates the priority of a transition.
-// Higher values indicate higher priority.
-func (s *Statechart) calculateTransitionPriority(transition *sc.Transition) int {
-	maxDepth := 0
-	for _, sourceLabel := range transition.From {
-		depth := s.getStateDepth(StateLabel(sourceLabel))
-		if depth > maxDepth {
-			maxDepth = depth
-		}
-	}
-	return maxDepth
-}
-
-// getStateDepth calculates the depth of a state in the hierarchy.
-func (s *Statechart) getStateDepth(state StateLabel) int {
-	depth := 0
-	currentState := state
-
-	for currentState != RootState {
-		parent, err := s.GetParent(currentState)
-		if err != nil {
-			break
-		}
-		depth++
-		currentState = StateLabel(parent.Label)
-	}
-
-	return depth
-}
-
-// compareLexicographically compares two transitions lexicographically.
-func (s *Statechart) compareLexicographically(t1, t2 *sc.Transition) int {
-	// Sort source states and compare
-	sources1 := make([]string, len(t1.From))
-	copy(sources1, t1.From)
-	sort.Strings(sources1)
-
-	sources2 := make([]string, len(t2.From))
-	copy(sources2, t2.From)
-	sort.Strings(sources2)
-
-	for i := 0; i < len(sources1) && i < len(sources2); i++ {
-		if sources1[i] < sources2[i] {
-			return -1
-		} else if sources1[i] > sources2[i] {
-			return 1
-		}
-	}
-
-	if len(sources1) < len(sources2) {
-		return -1
-	} else if len(sources1) > len(sources2) {
-		return 1
-	}
-
-	return 0
-}
-
-// executeSelectedTransitions executes the selected transitions.
+// executeSelectedTransitions takes transitions, which must not conflict,
+// from config. For each exited state, innermost first, it runs the action
+// registered as "exit_<label>" and the state's ExitActions; then the
+// transition actions; then for each entered state, outermost first, the
+// action registered as "entry_<label>" and the state's EntryActions.
 func (s *Statechart) executeSelectedTransitions(transitions []*sc.Transition, config *sc.Configuration, context *structpb.Struct) (*TransitionResult, error) {
-	// Calculate the scope of the transition
-	scope, err := s.calculateTransitionScope(transitions, config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to calculate transition scope: %w", err)
+	active := s.activeSet(config)
+	history := make(map[string]*sc.Configuration, len(config.History))
+	for k, v := range config.History {
+		history[k] = v
 	}
-
-	// Determine states to exit and enter
-	exitStates, enterStates, err := s.calculateStateChanges(transitions, config, scope)
-	if err != nil {
-		return nil, fmt.Errorf("failed to calculate state changes: %w", err)
-	}
-
-	// Create new context for action execution
 	newContext := s.cloneContext(context)
-
-	// Execute exit actions
-	for _, stateLabel := range exitStates {
-		if err := s.executeExitActions(stateLabel, newContext); err != nil {
-			return nil, fmt.Errorf("failed to execute exit actions for state %s: %w", stateLabel, err)
-		}
-	}
-
-	// Execute transition actions
 	var executedActions []*sc.Action
-	for _, transition := range transitions {
-		for _, action := range transition.Actions {
-			if err := s.ExecuteAction(action, newContext); err != nil {
-				return nil, fmt.Errorf("failed to execute transition action %s: %w", action.Label, err)
+	run := func(actions []*sc.Action) error {
+		for _, a := range actions {
+			if err := s.ExecuteAction(a, newContext); err != nil {
+				return fmt.Errorf("action %s: %w", a.Label, err)
 			}
-			executedActions = append(executedActions, action)
+			executedActions = append(executedActions, a)
 		}
+		return nil
 	}
-
-	// Execute entry actions
-	for _, stateLabel := range enterStates {
-		if err := s.executeEntryActions(stateLabel, newContext); err != nil {
-			return nil, fmt.Errorf("failed to execute entry actions for state %s: %w", stateLabel, err)
-		}
-	}
-
-	// Calculate new configuration
-	newConfig, err := s.calculateNewConfiguration(config, exitStates, enterStates)
+	exited, entered, err := newChartIndex(s.RootState).take(transitions, active, history, transitionHooks{
+		exit: func(st *sc.State) error {
+			if err := s.executeExitActions(StateLabel(st.Label), newContext); err != nil {
+				return err
+			}
+			return run(st.ExitActions)
+		},
+		transition: func(t *sc.Transition) error { return run(t.Actions) },
+		enter: func(st *sc.State) error {
+			if err := s.executeEntryActions(StateLabel(st.Label), newContext); err != nil {
+				return err
+			}
+			return run(st.EntryActions)
+		},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to calculate new configuration: %w", err)
+		return nil, err
 	}
 
-	// Complete the configuration with default states
-	completedConfig, err := DefaultCompletion(s, newConfig)
+	var refs []*sc.StateRef
+	for l := range active {
+		refs = append(refs, &sc.StateRef{Label: l})
+	}
+	states, err := TopologicalSort(s, refs)
 	if err != nil {
-		return nil, fmt.Errorf("failed to complete configuration: %w", err)
+		return nil, err
 	}
-
-	// Filter out the root state from the completed configuration
-	var filteredStates []*sc.StateRef
-	for _, state := range completedConfig.States {
-		if state.Label != s.RootState.Label {
-			filteredStates = append(filteredStates, state)
-		}
-	}
-	completedConfig = &sc.Configuration{States: filteredStates}
-
+	newConfig := &sc.Configuration{States: states, History: history}
 	step := &TransitionStep{
 		Transitions:         transitions,
 		SourceConfiguration: config,
-		TargetConfiguration: completedConfig,
-		ExitedStates:        exitStates,
-		EnteredStates:       enterStates,
+		TargetConfiguration: newConfig,
+		ExitedStates:        stateLabels(exited),
+		EnteredStates:       stateLabels(entered),
 		ExecutedActions:     executedActions,
 	}
-
 	return &TransitionResult{
 		Executed:   true,
 		Steps:      []*TransitionStep{step},
-		NewConfig:  completedConfig,
+		NewConfig:  newConfig,
 		NewContext: newContext,
 	}, nil
 }
 
-// calculateTransitionScope calculates the scope of the transition execution.
-func (s *Statechart) calculateTransitionScope(transitions []*sc.Transition, config *sc.Configuration) (StateLabel, error) {
-	var allStates []StateLabel
-
-	// Collect all source and target states
-	for _, transition := range transitions {
-		for _, source := range transition.From {
-			allStates = append(allStates, StateLabel(source))
-		}
-		for _, target := range transition.To {
-			allStates = append(allStates, StateLabel(target))
-		}
+func stateLabels(s []string) []StateLabel {
+	l := make([]StateLabel, len(s))
+	for i, x := range s {
+		l[i] = StateLabel(x)
 	}
-
-	// Find the least common ancestor of all involved states
-	lca, err := s.LeastCommonAncestor(allStates...)
-	if err != nil {
-		return "", fmt.Errorf("failed to find least common ancestor: %w", err)
-	}
-
-	return lca, nil
-}
-
-// calculateStateChanges determines which states to exit and enter.
-func (s *Statechart) calculateStateChanges(transitions []*sc.Transition, config *sc.Configuration, scope StateLabel) ([]StateLabel, []StateLabel, error) {
-	// Get current active states
-	activeStates := make(map[StateLabel]bool)
-	for _, stateRef := range config.States {
-		if stateRef != nil {
-			activeStates[StateLabel(stateRef.Label)] = true
-		}
-	}
-
-	// Determine which states are sources of transitions
-	sourceStates := make(map[StateLabel]bool)
-	for _, transition := range transitions {
-		for _, source := range transition.From {
-			sourceStates[StateLabel(source)] = true
-		}
-	}
-
-	// Calculate states to exit (all states that are active and descendants of sources up to scope)
-	var exitStates []StateLabel
-	for activeState := range activeStates {
-		shouldExit := false
-		
-		// Check if this state is a source state or descendant of a source state
-		for sourceState := range sourceStates {
-			if activeState == sourceState {
-				shouldExit = true
-				break
-			}
-			
-			descendant, err := s.Descendant(activeState, sourceState)
-			if err == nil && descendant {
-				shouldExit = true
-				break
-			}
-		}
-
-		if shouldExit {
-			// Check if state is within scope
-			withinScope, err := s.Descendant(activeState, scope)
-			if err == nil && (withinScope || activeState == scope) {
-				exitStates = append(exitStates, activeState)
-			}
-		}
-	}
-
-	// Calculate states to enter (all target states and their default completions)
-	var enterStates []StateLabel
-	targetStates := make(map[StateLabel]bool)
-	
-	for _, transition := range transitions {
-		for _, target := range transition.To {
-			targetStates[StateLabel(target)] = true
-		}
-	}
-
-	// Add target states
-	for targetState := range targetStates {
-		enterStates = append(enterStates, targetState)
-	}
-
-	// Sort states for deterministic behavior
-	sort.Slice(exitStates, func(i, j int) bool {
-		return string(exitStates[i]) < string(exitStates[j])
-	})
-	sort.Slice(enterStates, func(i, j int) bool {
-		return string(enterStates[i]) < string(enterStates[j])
-	})
-
-	return exitStates, enterStates, nil
+	return l
 }
 
 // calculateNewConfiguration calculates the new configuration after state changes.
@@ -492,43 +242,67 @@ func (s *Statechart) calculateNewConfiguration(oldConfig *sc.Configuration, exit
 	return &sc.Configuration{States: stateRefs}, nil
 }
 
-// EvaluateGuard evaluates a guard condition.
+// EvaluateGuard evaluates a guard condition using the comprehensive guard evaluator.
 func (s *Statechart) EvaluateGuard(guard *sc.Guard, context *structpb.Struct) (bool, error) {
-	if guard == nil || guard.Expression == "" {
-		return true, nil // No guard means always true
-	}
-
-	// This is a simplified guard evaluation
-	// In a production system, you would implement a proper expression evaluator
-	return s.evaluateGuardExpression(guard.Expression, context)
+	return s.EvaluateGuardWithEvent(guard, context, nil)
 }
 
-// evaluateGuardExpression evaluates a guard expression.
-// This is a simplified implementation that handles basic expressions.
-func (s *Statechart) evaluateGuardExpression(expression string, context *structpb.Struct) (bool, error) {
-	// Simple expression evaluation for common patterns
-	// In a real implementation, you would use a proper expression parser/evaluator
-	
-	switch expression {
-	case "true":
+// EvaluateGuardWithEvent evaluates a guard condition with event context.
+func (s *Statechart) EvaluateGuardWithEvent(guard *sc.Guard, context *structpb.Struct, event *sc.Event) (bool, error) {
+	if guard == nil {
 		return true, nil
-	case "false":
-		return false, nil
-	default:
-		// Handle context-based expressions like "context.count < 5"
-		if context != nil && context.Fields != nil {
-			// This is a very basic parser for demonstration
-			// Real implementation would use a proper expression language
-			if expression == "context.count < 5" {
-				if countValue, exists := context.Fields["count"]; exists {
-					if count, ok := countValue.GetKind().(*structpb.Value_NumberValue); ok {
-						return count.NumberValue < 5, nil
-					}
-				}
-			}
-		}
-		return true, nil // Default to true for unknown expressions
 	}
+
+	// Create evaluation context
+	evalContext := &EvaluationContext{
+		Variables: context,
+		Event:     event,
+		StateData: make(map[string]interface{}),
+	}
+
+	// Use the global guard evaluator
+	result, err := globalGuardEvaluator.EvaluateGuard(guard, evalContext)
+	if err != nil {
+		return false, fmt.Errorf("guard evaluation failed: %w", err)
+	}
+
+	return result.Value, nil
+}
+
+// EvaluateGuardWithTransition evaluates a guard condition with full transition context.
+func (s *Statechart) EvaluateGuardWithTransition(guard *sc.Guard, context *structpb.Struct, event *sc.Event, transition *sc.Transition) (bool, error) {
+	if guard == nil {
+		return true, nil
+	}
+
+	// Create evaluation context with full information
+	evalContext := &EvaluationContext{
+		Variables:  context,
+		Event:      event,
+		StateData:  make(map[string]interface{}),
+		Transition: transition,
+	}
+
+	// Add transition-specific state data
+	if transition != nil {
+		evalContext.StateData["sourceStates"] = transition.From
+		evalContext.StateData["targetStates"] = transition.To
+		evalContext.StateData["transitionLabel"] = transition.Label
+	}
+
+	// Use the global guard evaluator
+	result, err := globalGuardEvaluator.EvaluateGuard(guard, evalContext)
+	if err != nil {
+		return false, fmt.Errorf("guard evaluation failed: %w", err)
+	}
+
+	return result.Value, nil
+}
+
+// evaluateGuardExpression provides backward compatibility.
+// This is deprecated in favor of the new guard evaluation system.
+func (s *Statechart) evaluateGuardExpression(expression string, context *structpb.Struct) (bool, error) {
+	return EvaluateGuardExpression(expression, context)
 }
 
 // ExecuteAction executes an action.
@@ -680,32 +454,23 @@ func (s *Statechart) cloneContext(context *structpb.Struct) *structpb.Struct {
 
 // IsTransitionEnabled checks if a specific transition is enabled.
 func (s *Statechart) IsTransitionEnabled(transition *sc.Transition, config *sc.Configuration, context *structpb.Struct) (bool, error) {
+	return s.IsTransitionEnabledWithEvent(transition, config, context, nil)
+}
+
+// IsTransitionEnabledWithEvent checks if a specific transition is enabled with event context.
+func (s *Statechart) IsTransitionEnabledWithEvent(transition *sc.Transition, config *sc.Configuration, context *structpb.Struct, event *sc.Event) (bool, error) {
 	if transition == nil || config == nil {
 		return false, fmt.Errorf("transition and configuration cannot be nil")
 	}
 
-	// Check if any source state is active
-	activeStates := make(map[string]bool)
-	for _, stateRef := range config.States {
-		if stateRef != nil {
-			activeStates[stateRef.Label] = true
-		}
-	}
-
-	sourceActive := false
-	for _, source := range transition.From {
-		if activeStates[source] {
-			sourceActive = true
-			break
-		}
-	}
-
-	if !sourceActive {
+	// A transition with several sources is a join: every source must be
+	// active.
+	if len(transition.From) == 0 || !allActive(transition.From, s.activeSet(config)) {
 		return false, nil
 	}
 
-	// Evaluate guard
-	return s.EvaluateGuard(transition.Guard, context)
+	// Evaluate guard with full context
+	return s.EvaluateGuardWithTransition(transition.Guard, context, event, transition)
 }
 
 // GetTransitionsByEvent returns all transitions triggered by a specific event.

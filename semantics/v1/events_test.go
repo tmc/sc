@@ -3,6 +3,7 @@ package semantics
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -13,12 +14,12 @@ import (
 
 func TestEventQueue_BasicOperations(t *testing.T) {
 	queue := NewEventQueue()
-	
+
 	// Test empty queue
 	if queue.Len() != 0 {
 		t.Errorf("Expected empty queue length 0, got %d", queue.Len())
 	}
-	
+
 	// Test enqueue
 	event := ProcessedEvent{
 		Event: &sc.Event{Label: "TEST"},
@@ -27,29 +28,29 @@ func TestEventQueue_BasicOperations(t *testing.T) {
 		Timestamp: time.Now(),
 		ID: "test-1",
 	}
-	
+
 	err := queue.Enqueue(event)
 	if err != nil {
 		t.Fatalf("Failed to enqueue event: %v", err)
 	}
-	
+
 	if queue.Len() != 1 {
 		t.Errorf("Expected queue length 1, got %d", queue.Len())
 	}
-	
+
 	// Test dequeue
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	
+
 	dequeuedEvent, ok := queue.Dequeue(ctx)
 	if !ok {
 		t.Fatal("Failed to dequeue event")
 	}
-	
+
 	if dequeuedEvent.Event.Label != "TEST" {
 		t.Errorf("Expected event label 'TEST', got '%s'", dequeuedEvent.Event.Label)
 	}
-	
+
 	if queue.Len() != 0 {
 		t.Errorf("Expected empty queue after dequeue, got length %d", queue.Len())
 	}
@@ -57,7 +58,7 @@ func TestEventQueue_BasicOperations(t *testing.T) {
 
 func TestEventQueue_PriorityOrdering(t *testing.T) {
 	queue := NewEventQueue()
-	
+
 	// Add events with different priorities
 	events := []ProcessedEvent{
 		{Event: &sc.Event{Label: "LOW"}, Priority: PriorityLow, Timestamp: time.Now(), ID: "1"},
@@ -65,16 +66,16 @@ func TestEventQueue_PriorityOrdering(t *testing.T) {
 		{Event: &sc.Event{Label: "NORMAL"}, Priority: PriorityNormal, Timestamp: time.Now(), ID: "3"},
 		{Event: &sc.Event{Label: "CRITICAL"}, Priority: PriorityCritical, Timestamp: time.Now(), ID: "4"},
 	}
-	
+
 	// Enqueue in random order
 	for _, event := range events {
 		queue.Enqueue(event)
 	}
-	
+
 	// Dequeue and check priority order
 	ctx := context.Background()
 	expectedOrder := []string{"CRITICAL", "HIGH", "NORMAL", "LOW"}
-	
+
 	for i, expected := range expectedOrder {
 		event, ok := queue.Dequeue(ctx)
 		if !ok {
@@ -90,35 +91,31 @@ func TestEventProcessor_BasicEventHandling(t *testing.T) {
 	machine := createTestMachine()
 	processor := NewEventProcessor(machine)
 	processor.EnableTracing()
-	
+
 	// Start processor
 	processor.Start()
 	defer processor.Stop()
-	
+
 	// Send event
 	err := processor.SendEvent("TURN_ON", nil)
 	if err != nil {
 		t.Fatalf("Failed to send event: %v", err)
 	}
-	
+
 	// Wait for processing
 	time.Sleep(100 * time.Millisecond)
-	
+
 	// Check state transition
-	if len(machine.Configuration.States) == 0 {
-		t.Fatal("No states in configuration")
+	if got := activeLabels(processor.GetConfiguration()); !slices.Contains(got, "On") {
+		t.Errorf("configuration = %v, want it to contain On", got)
 	}
-	
-	if machine.Configuration.States[0].Label != "On" {
-		t.Errorf("Expected state 'On', got '%s'", machine.Configuration.States[0].Label)
-	}
-	
+
 	// Check trace
 	trace := processor.GetTrace()
 	if len(trace) == 0 {
 		t.Error("Expected trace entries, got none")
 	}
-	
+
 	// Verify event was processed
 	found := false
 	for _, entry := range trace {
@@ -136,24 +133,25 @@ func TestEventProcessor_PriorityHandling(t *testing.T) {
 	machine := createTestMachine()
 	processor := NewEventProcessor(machine)
 	processor.EnableTracing()
-	
-	processor.Start()
-	defer processor.Stop()
-	
-	// Send events with different priorities
+
+	// Queue every event before starting, so the order is decided by
+	// priority and not by which send the worker sees first.
 	processor.SendEventWithPriority("LOW_PRIORITY", PriorityLow, nil)
 	processor.SendEventWithPriority("HIGH_PRIORITY", PriorityHigh, nil)
 	processor.SendEventWithPriority("NORMAL_PRIORITY", PriorityNormal, nil)
-	
+
+	processor.Start()
+	defer processor.Stop()
+
 	// Wait for processing
 	time.Sleep(100 * time.Millisecond)
-	
+
 	// Check trace for processing order
 	trace := processor.GetTrace()
 	if len(trace) < 3 {
 		t.Fatalf("Expected at least 3 trace entries, got %d", len(trace))
 	}
-	
+
 	// High priority should be processed first (assuming they're all processed)
 	processedEvents := make([]string, 0)
 	for _, entry := range trace {
@@ -161,7 +159,7 @@ func TestEventProcessor_PriorityHandling(t *testing.T) {
 			processedEvents = append(processedEvents, entry.Event.Event.Label)
 		}
 	}
-	
+
 	if len(processedEvents) > 0 && processedEvents[0] != "HIGH_PRIORITY" {
 		t.Errorf("Expected HIGH_PRIORITY to be processed first, got %s", processedEvents[0])
 	}
@@ -171,28 +169,28 @@ func TestEventProcessor_Filtering(t *testing.T) {
 	machine := createTestMachine()
 	processor := NewEventProcessor(machine)
 	processor.EnableTracing()
-	
+
 	// Add a filter that blocks events with "BLOCKED" in the label
 	filter := NewConditionalFilter("block_test", func(event ProcessedEvent, machine *sc.Machine) bool {
 		return event.Event.Label != "BLOCKED_EVENT"
 	})
 	processor.AddFilter(filter)
-	
+
 	processor.Start()
 	defer processor.Stop()
-	
+
 	// Send normal and blocked events
 	processor.SendEvent("TURN_ON", nil)
 	processor.SendEvent("BLOCKED_EVENT", nil)
-	
+
 	time.Sleep(100 * time.Millisecond)
-	
+
 	// Check trace
 	trace := processor.GetTrace()
-	
+
 	blockedFound := false
 	processedFound := false
-	
+
 	for _, entry := range trace {
 		if entry.Event.Event.Label == "BLOCKED_EVENT" && entry.Action == "filtered" {
 			blockedFound = true
@@ -201,7 +199,7 @@ func TestEventProcessor_Filtering(t *testing.T) {
 			processedFound = true
 		}
 	}
-	
+
 	if !blockedFound {
 		t.Error("Expected BLOCKED_EVENT to be filtered")
 	}
@@ -214,21 +212,21 @@ func TestEventProcessor_InternalEvents(t *testing.T) {
 	machine := createTestMachine()
 	processor := NewEventProcessor(machine)
 	processor.EnableTracing()
-	
+
 	processor.Start()
 	defer processor.Stop()
-	
+
 	// Send an event that should trigger internal events
 	processor.SendEvent("TURN_ON", nil)
-	
+
 	time.Sleep(100 * time.Millisecond)
-	
+
 	// Check for internal events in trace
 	trace := processor.GetTrace()
-	
+
 	entryFound := false
 	exitFound := false
-	
+
 	for _, entry := range trace {
 		if entry.Event.Type == EventTypeEntry {
 			entryFound = true
@@ -237,7 +235,7 @@ func TestEventProcessor_InternalEvents(t *testing.T) {
 			exitFound = true
 		}
 	}
-	
+
 	if !entryFound {
 		t.Error("Expected entry event to be generated")
 	}
@@ -249,17 +247,17 @@ func TestEventProcessor_InternalEvents(t *testing.T) {
 func TestEventProcessor_ConcurrentAccess(t *testing.T) {
 	machine := createTestMachine()
 	processor := NewEventProcessor(machine)
-	
+
 	processor.Start()
 	defer processor.Stop()
-	
+
 	// Test concurrent event sending
 	var wg sync.WaitGroup
 	numGoroutines := 10
 	eventsPerGoroutine := 10
-	
+
 	wg.Add(numGoroutines)
-	
+
 	for i := 0; i < numGoroutines; i++ {
 		go func(goroutineID int) {
 			defer wg.Done()
@@ -271,12 +269,12 @@ func TestEventProcessor_ConcurrentAccess(t *testing.T) {
 			}
 		}(i)
 	}
-	
+
 	wg.Wait()
-	
+
 	// Wait for all events to be processed
 	time.Sleep(500 * time.Millisecond)
-	
+
 	// Verify queue is empty
 	if processor.queue.Len() != 0 {
 		t.Errorf("Expected empty queue after processing, got %d events", processor.queue.Len())
@@ -287,30 +285,30 @@ func TestEventProcessor_OrthogonalStates(t *testing.T) {
 	machine := createOrthogonalTestMachine()
 	processor := NewEventProcessor(machine)
 	processor.EnableTracing()
-	
+
 	processor.Start()
 	defer processor.Stop()
-	
+
 	// Send events to different orthogonal regions
 	processor.SendEvent("PLAY", nil)
 	processor.SendEvent("MUTE", nil)
-	
+
 	time.Sleep(200 * time.Millisecond)
-	
+
 	// Check that both regions transitioned independently
-	states := processor.getCurrentStateLabels()
-	
+	states := activeLabels(processor.GetConfiguration())
+
 	// Should have states from both orthogonal regions
 	if len(states) < 2 {
 		t.Errorf("Expected at least 2 active states in orthogonal regions, got %d", len(states))
 	}
-	
+
 	// Check trace for parallel processing
 	trace := processor.GetTrace()
-	
+
 	playFound := false
 	muteFound := false
-	
+
 	for _, entry := range trace {
 		if entry.Event.Event.Label == "PLAY" && entry.Action == "processed" {
 			playFound = true
@@ -319,7 +317,7 @@ func TestEventProcessor_OrthogonalStates(t *testing.T) {
 			muteFound = true
 		}
 	}
-	
+
 	if !playFound {
 		t.Error("Expected PLAY event to be processed")
 	}
@@ -332,19 +330,19 @@ func TestConditionalFilter(t *testing.T) {
 	filter := NewConditionalFilter("test_filter", func(event ProcessedEvent, machine *sc.Machine) bool {
 		return event.Event.Label != "FILTERED"
 	})
-	
+
 	if filter.Name() != "test_filter" {
 		t.Errorf("Expected filter name 'test_filter', got '%s'", filter.Name())
 	}
-	
+
 	// Test filtering
 	allowedEvent := ProcessedEvent{Event: &sc.Event{Label: "ALLOWED"}}
 	filteredEvent := ProcessedEvent{Event: &sc.Event{Label: "FILTERED"}}
-	
+
 	if !filter.Filter(allowedEvent, nil) {
 		t.Error("Expected ALLOWED event to pass filter")
 	}
-	
+
 	if filter.Filter(filteredEvent, nil) {
 		t.Error("Expected FILTERED event to be blocked by filter")
 	}
@@ -361,7 +359,7 @@ func TestEventTypeString(t *testing.T) {
 		{EventTypeEntry, "entry"},
 		{EventTypeExit, "exit"},
 	}
-	
+
 	for _, test := range tests {
 		if test.eventType.String() != test.expected {
 			t.Errorf("Expected %v.String() to be '%s', got '%s'", test.eventType, test.expected, test.eventType.String())
@@ -379,7 +377,7 @@ func TestEventPriorityString(t *testing.T) {
 		{PriorityHigh, "high"},
 		{PriorityCritical, "critical"},
 	}
-	
+
 	for _, test := range tests {
 		if test.priority.String() != test.expected {
 			t.Errorf("Expected %v.String() to be '%s', got '%s'", test.priority, test.expected, test.priority.String())
@@ -493,21 +491,22 @@ func createOrthogonalTestMachine() *sc.Machine {
 
 func TestEventQueue_ConcurrentAccess(t *testing.T) {
 	queue := NewEventQueue()
-	
-	var wg sync.WaitGroup
+
+	var producerWg sync.WaitGroup
+	var consumerWg sync.WaitGroup
 	numProducers := 5
 	numConsumers := 3
 	eventsPerProducer := 20
-	
+
 	// Start consumers
 	consumedEvents := make(chan ProcessedEvent, numProducers*eventsPerProducer)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	
-	wg.Add(numConsumers)
+
+	consumerWg.Add(numConsumers)
 	for i := 0; i < numConsumers; i++ {
 		go func() {
-			defer wg.Done()
+			defer consumerWg.Done()
 			for {
 				event, ok := queue.Dequeue(ctx)
 				if !ok {
@@ -517,12 +516,12 @@ func TestEventQueue_ConcurrentAccess(t *testing.T) {
 			}
 		}()
 	}
-	
+
 	// Start producers
-	wg.Add(numProducers)
+	producerWg.Add(numProducers)
 	for i := 0; i < numProducers; i++ {
 		go func(producerID int) {
-			defer wg.Done()
+			defer producerWg.Done()
 			for j := 0; j < eventsPerProducer; j++ {
 				event := ProcessedEvent{
 					Event: &sc.Event{Label: fmt.Sprintf("P%d_E%d", producerID, j)},
@@ -534,20 +533,23 @@ func TestEventQueue_ConcurrentAccess(t *testing.T) {
 			}
 		}(i)
 	}
-	
+
 	// Wait for all producers to finish
-	wg.Wait()
-	
+	producerWg.Wait()
+
 	// Close the queue to signal consumers
 	queue.Close()
-	
-	// Collect consumed events
+
+	// Wait for consumers to finish
+	consumerWg.Wait()
+
+	// Collect consumed events - close after consumers finish
 	close(consumedEvents)
 	var events []ProcessedEvent
 	for event := range consumedEvents {
 		events = append(events, event)
 	}
-	
+
 	// Verify all events were consumed
 	expectedCount := numProducers * eventsPerProducer
 	if len(events) != expectedCount {

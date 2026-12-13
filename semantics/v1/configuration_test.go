@@ -485,3 +485,75 @@ func TestIsConsistentConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultCompletionAncestorsFirst(t *testing.T) {
+	// Off, On{AM, FM}: completing FM must not also add the root's default, Off.
+	statechart := NewStatechart(&sc.Statechart{
+		RootState: &sc.State{
+			Label: "__root__",
+			Type:  sc.StateTypeNormal,
+			Children: []*sc.State{
+				{Label: "Off", Type: sc.StateTypeBasic, IsInitial: true},
+				{Label: "On", Type: sc.StateTypeNormal, Children: []*sc.State{
+					{Label: "AM", Type: sc.StateTypeBasic, IsInitial: true},
+					{Label: "FM", Type: sc.StateTypeBasic},
+				}},
+			},
+		},
+	})
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"root first", []string{"__root__", "FM"}, []string{"__root__", "On", "FM"}},
+		{"root last", []string{"FM", "__root__"}, []string{"__root__", "On", "FM"}},
+		{"no root", []string{"FM"}, []string{"__root__", "On", "FM"}},
+		{"parent only", []string{"On"}, []string{"__root__", "On", "AM"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var refs []*sc.StateRef
+			for _, l := range tt.in {
+				refs = append(refs, &sc.StateRef{Label: l})
+			}
+			got, err := DefaultCompletion(statechart, &sc.Configuration{States: refs})
+			if err != nil {
+				t.Fatalf("DefaultCompletion(%v): %v", tt.in, err)
+			}
+			var labels []string
+			for _, r := range got.States {
+				labels = append(labels, r.Label)
+			}
+			if diff := cmp.Diff(tt.want, labels); diff != "" {
+				t.Errorf("DefaultCompletion(%v) mismatch (-want +got):\n%s", tt.in, diff)
+			}
+		})
+	}
+}
+
+func TestStatechartDefaultCompletionAgrees(t *testing.T) {
+	chart := newChart(root(
+		leaf("Off", true),
+		orState("On", false, orState("AM", true, leaf("am1", true)), leaf("FM", false)),
+	))
+	tests := []struct {
+		in   []StateLabel
+		want []StateLabel
+	}{
+		{[]StateLabel{"On"}, []StateLabel{"On", "AM", "am1"}},
+		{[]StateLabel{"On", "FM"}, []StateLabel{"On", "FM"}},
+		{[]StateLabel{"FM", "On"}, []StateLabel{"On", "FM"}},
+		{[]StateLabel{"am1"}, []StateLabel{"On", "AM", "am1"}},
+	}
+	for _, tt := range tests {
+		got, err := chart.DefaultCompletion(tt.in...)
+		if err != nil {
+			t.Errorf("DefaultCompletion(%v): %v", tt.in, err)
+			continue
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("DefaultCompletion(%v) mismatch (-want +got):\n%s", tt.in, diff)
+		}
+	}
+}

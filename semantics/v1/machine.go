@@ -2,18 +2,24 @@ package semantics
 
 import (
 	"fmt"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/tmc/sc"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // MachineWrapper wraps a protobuf Machine and provides runtime execution semantics.
 type MachineWrapper struct {
 	*sc.Machine
-	statechart *Statechart
-	mu         sync.RWMutex
-	errors     []error
+	statechart     *Statechart
+	initialContext *structpb.Struct               // restored by Reset
+	entered        bool                           // initial configuration entered by Start
+	observe        func(exited, entered []string) // called after each microstep, if set
+	mu             sync.RWMutex
+	errors         []error
 }
 
 // NewMachine creates a new machine wrapper from a statechart and optional initial configuration.
@@ -53,14 +59,22 @@ func NewMachine(statechart *Statechart, id string, initialContext *structpb.Stru
 	}
 
 	return &MachineWrapper{
-		Machine:    machine,
-		statechart: statechart,
-		errors:     []error{},
+		Machine:        machine,
+		statechart:     statechart,
+		initialContext: proto.Clone(initialContext).(*structpb.Struct),
+		errors:         []error{},
 	}, nil
 }
 
-// Start starts the machine and transitions it to the running state.
+// Start starts the machine. The first Start after NewMachine or Reset
+// enters the configuration, running entry actions outermost first as
+// SCXML does; a Start after Stop resumes without entering again. Start
+// then takes eventless transitions and done.state events until the
+// configuration is stable, as Step does.
 func (m *MachineWrapper) Start() error {
+	if m == nil {
+		return fmt.Errorf("machine is nil")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -74,19 +88,41 @@ func (m *MachineWrapper) Start() error {
 	}
 
 	m.State = sc.MachineStateRunning
+	x := newChartIndex(m.statechart.RootState)
+	var internal []string
+	if !m.entered {
+		m.entered = true
+		active := m.activeSet()
+		var states []*sc.State
+		for l := range active {
+			if s := x.states[l]; s != nil && s != x.root {
+				states = append(states, s)
+			}
+		}
+		slices.SortFunc(states, func(a, b *sc.State) int { return x.order[a.Label] - x.order[b.Label] })
+		for _, s := range states {
+			if err := m.enter(x, s, active, &internal); err != nil {
+				m.addError(err)
+				return fmt.Errorf("entering %s: %w", s.Label, err)
+			}
+		}
+	}
 	m.addStep(&sc.Step{
 		Events:                 []*sc.Event{{Label: "__START__"}},
 		Transitions:            []*sc.Transition{},
 		StartingConfiguration:  &sc.Configuration{States: []*sc.StateRef{}},
-		ResultingConfiguration: m.Configuration,
-		Context:                m.Context,
+		ResultingConfiguration: m.cloneConfiguration(m.Configuration),
+		Context:                m.getContextUnsafe(),
 	})
-
-	return nil
+	_, err := m.step(x, "", internal)
+	return err
 }
 
 // Stop stops the machine and transitions it to the stopped state.
 func (m *MachineWrapper) Stop() error {
+	if m == nil {
+		return fmt.Errorf("machine is nil")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -98,9 +134,9 @@ func (m *MachineWrapper) Stop() error {
 	m.addStep(&sc.Step{
 		Events:                 []*sc.Event{{Label: "__STOP__"}},
 		Transitions:            []*sc.Transition{},
-		StartingConfiguration:  m.Configuration,
-		ResultingConfiguration: m.Configuration,
-		Context:                m.Context,
+		StartingConfiguration:  m.cloneConfiguration(m.Configuration),
+		ResultingConfiguration: m.cloneConfiguration(m.Configuration),
+		Context:                m.getContextUnsafe(),
 	})
 
 	return nil
@@ -120,17 +156,28 @@ func (m *MachineWrapper) IsStopped() bool {
 	return m.State == sc.MachineStateStopped
 }
 
+// IsFinal reports whether the machine has completed: its top state (the
+// root, or the root's only child) is a compound state whose active child
+// is a final state, or a parallel state whose regions have all completed.
+func (m *MachineWrapper) IsFinal() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	x := newChartIndex(m.statechart.RootState)
+	return x.isInFinalState(topState(x.root), m.activeSet())
+}
+
 // GetCurrentConfiguration returns a copy of the current configuration.
 func (m *MachineWrapper) GetCurrentConfiguration() *sc.Configuration {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	
+
 	// Create a deep copy of the configuration
 	states := make([]*sc.StateRef, len(m.Configuration.States))
 	for i, state := range m.Configuration.States {
 		states[i] = &sc.StateRef{Label: state.Label}
 	}
-	
+
 	return &sc.Configuration{States: states}
 }
 
@@ -138,13 +185,25 @@ func (m *MachineWrapper) GetCurrentConfiguration() *sc.Configuration {
 func (m *MachineWrapper) GetContext() *structpb.Struct {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	
+
+	return m.getContextUnsafe()
+}
+
+// getContextUnsafe returns a copy of the current context without acquiring locks.
+// This should only be called when the caller already holds a lock.
+func (m *MachineWrapper) getContextUnsafe() *structpb.Struct {
+	if m.Context == nil {
+		return &structpb.Struct{Fields: make(map[string]*structpb.Value)}
+	}
+
 	// Create a shallow copy of the context
 	fields := make(map[string]*structpb.Value)
-	for k, v := range m.Context.Fields {
-		fields[k] = v
+	if m.Context.Fields != nil {
+		for k, v := range m.Context.Fields {
+			fields[k] = v
+		}
 	}
-	
+
 	return &structpb.Struct{Fields: fields}
 }
 
@@ -152,7 +211,7 @@ func (m *MachineWrapper) GetContext() *structpb.Struct {
 func (m *MachineWrapper) GetErrors() []error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	
+
 	errors := make([]error, len(m.errors))
 	copy(errors, m.errors)
 	return errors
@@ -169,7 +228,7 @@ func (m *MachineWrapper) ClearErrors() {
 func (m *MachineWrapper) GetStepHistory() []*sc.Step {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	
+
 	history := make([]*sc.Step, len(m.StepHistory))
 	copy(history, m.StepHistory)
 	return history
@@ -185,7 +244,8 @@ func (m *MachineWrapper) addError(err error) {
 	m.errors = append(m.errors, err)
 }
 
-// Reset resets the machine to its initial state.
+// Reset stops the machine and restores the initial configuration and the
+// context passed to NewMachine. It clears the step history and errors.
 func (m *MachineWrapper) Reset() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -201,255 +261,227 @@ func (m *MachineWrapper) Reset() error {
 	m.Configuration = initialConfig
 	m.StepHistory = []*sc.Step{}
 	m.errors = []error{}
+	m.entered = false
 
-	// Reset context to empty
-	m.Context = &structpb.Struct{
-		Fields: make(map[string]*structpb.Value),
-	}
+	m.Context = proto.Clone(m.initialContext).(*structpb.Struct)
 
 	return nil
 }
 
-// Step processes an event and executes transitions using run-to-completion semantics.
-// Returns true if any transitions were executed.
+// maxMicrosteps bounds the microsteps of one macrostep, so that eventless
+// transitions that never reach a stable configuration fail the step
+// instead of looping forever.
+const maxMicrosteps = 1000
+
+// Step processes an event as one macrostep, following SCXML semantics.
+// It takes the transitions the event enables, then takes eventless
+// transitions and internally raised done.state events until the
+// configuration is stable. Each microstep is recorded in the step history.
+// An empty eventName takes only eventless transitions.
+// Step reports whether any transition was taken.
+//
+// In each microstep a transition from a state preempts a conflicting one
+// from its ancestor, a higher Priority preempts a lower one, and among
+// otherwise equal transitions the first in document order wins.
+// Transitions in orthogonal regions are taken together unless their exit
+// sets intersect. A transition with several sources is a join, enabled
+// only when all of them are active.
+//
+// A guard that cannot be evaluated, such as one in an unsupported
+// language or one that names a missing variable, disables its transition
+// and is recorded in GetErrors; it does not fail the step.
 func (m *MachineWrapper) Step(eventName string) (bool, error) {
+	if m == nil {
+		return false, fmt.Errorf("machine is nil")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.State != sc.MachineStateRunning {
-		return false, fmt.Errorf("machine is not running")
+		err := fmt.Errorf("machine is not running")
+		m.addError(err)
+		return false, err
 	}
 
-	return m.step(eventName)
+	return m.step(newChartIndex(m.statechart.RootState), eventName, nil)
 }
 
-// step performs the actual step execution (assumes lock is held).
-func (m *MachineWrapper) step(eventName string) (bool, error) {
-	initialConfig := m.cloneConfiguration(m.Configuration)
-	
-	// Find enabled transitions
-	enabledTransitions, err := m.findEnabledTransitions(eventName)
-	if err != nil {
-		m.addError(err)
-		return false, fmt.Errorf("failed to find enabled transitions: %w", err)
+// step runs a macrostep for eventName and then for the internal events
+// already raised (assumes lock is held).
+func (m *MachineWrapper) step(x *chartIndex, eventName string, internal []string) (bool, error) {
+	docOrder := make(map[*sc.Transition]int, len(m.statechart.Transitions))
+	eventless := false
+	for i, t := range m.statechart.Transitions {
+		docOrder[t] = i
+		eventless = eventless || t.Event == ""
 	}
 
-	if len(enabledTransitions) == 0 {
-		return false, nil // No transitions enabled
+	fired := false
+	if eventName != "" {
+		ok, err := m.microstep(x, docOrder, eventName, &internal)
+		if err != nil {
+			m.addError(err)
+			return fired, err
+		}
+		fired = ok
+	}
+	for i := 0; m.State == sc.MachineStateRunning; i++ {
+		if i == maxMicrosteps {
+			err := fmt.Errorf("configuration not stable after %d microsteps", maxMicrosteps)
+			m.addError(err)
+			return fired, err
+		}
+		var ok bool
+		var err error
+		if eventless { // skip the scan for charts without eventless transitions
+			ok, err = m.microstep(x, docOrder, "", &internal)
+		}
+		if err == nil && !ok {
+			if len(internal) == 0 {
+				break
+			}
+			event := internal[0]
+			internal = internal[1:]
+			ok, err = m.microstep(x, docOrder, event, &internal)
+		}
+		if err != nil {
+			m.addError(err)
+			return fired, err
+		}
+		fired = fired || ok
+	}
+	return fired, nil
+}
+
+// microstep takes the transitions that event enables in the current
+// configuration and reports whether there were any. Done events raised by
+// entering final states are appended to internal.
+func (m *MachineWrapper) microstep(x *chartIndex, docOrder map[*sc.Transition]int, event string, internal *[]string) (bool, error) {
+	active := m.activeSet()
+	var enabled []*sc.Transition
+	for _, t := range m.statechart.Transitions {
+		if t.Event != event || len(t.From) == 0 {
+			continue
+		}
+		// A transition with several sources is a join: every source
+		// must be active.
+		if !allActive(t.From, active) {
+			continue
+		}
+		// A guard that fails to evaluate disables only its own transition.
+		// The error is recorded and the step goes on.
+		ok, err := m.evaluateGuard(t.Guard, event)
+		if err != nil {
+			m.addError(fmt.Errorf("guard of transition %s: %w", t.Label, err))
+			continue
+		}
+		if ok {
+			enabled = append(enabled, t)
+		}
+	}
+	selected := x.selectTransitions(enabled, active, docOrder)
+	if len(selected) == 0 {
+		return false, nil
 	}
 
-	// Resolve conflicts and select transitions to execute
-	selectedTransitions, err := m.resolveConflicts(enabledTransitions)
-	if err != nil {
-		m.addError(err)
-		return false, fmt.Errorf("failed to resolve transition conflicts: %w", err)
-	}
-
-	// Execute the selected transitions
-	if err := m.executeTransitions(selectedTransitions); err != nil {
-		m.addError(err)
+	start := m.cloneConfiguration(m.Configuration)
+	if err := m.fire(x, selected, active, internal); err != nil {
 		return false, fmt.Errorf("failed to execute transitions: %w", err)
 	}
-
-	// Record the step
-	step := &sc.Step{
-		Events:                 []*sc.Event{{Label: eventName}},
-		Transitions:            selectedTransitions,
-		StartingConfiguration:  initialConfig,
+	m.addStep(&sc.Step{
+		Events:                 []*sc.Event{{Label: event}},
+		Transitions:            selected,
+		StartingConfiguration:  start,
 		ResultingConfiguration: m.cloneConfiguration(m.Configuration),
-		Context:                m.GetContext(),
-	}
-	m.addStep(step)
+		Context:                m.getContextUnsafe(),
+	})
 
+	if x.isInFinalState(topState(x.root), active) {
+		m.State = sc.MachineStateStopped
+		m.addStep(&sc.Step{
+			Events:                 []*sc.Event{{Label: "__FINAL__"}},
+			Transitions:            []*sc.Transition{},
+			StartingConfiguration:  m.cloneConfiguration(m.Configuration),
+			ResultingConfiguration: m.cloneConfiguration(m.Configuration),
+			Context:                m.getContextUnsafe(),
+		})
+	}
 	return true, nil
 }
 
-// findEnabledTransitions finds all transitions enabled by the given event.
-func (m *MachineWrapper) findEnabledTransitions(eventName string) ([]*sc.Transition, error) {
-	var enabled []*sc.Transition
-
-	currentStates := make(map[string]bool)
-	for _, stateRef := range m.Configuration.States {
-		currentStates[stateRef.Label] = true
+// topState returns the state whose completion halts a machine: the root,
+// or the root's only child, which is how a chart with a single top-level
+// state is conventionally written.
+func topState(root *sc.State) *sc.State {
+	if len(root.Children) == 1 {
+		return root.Children[0]
 	}
-
-	for _, transition := range m.Statechart.Transitions {
-		// Check if any source state of the transition is active
-		for _, sourceState := range transition.From {
-			if currentStates[sourceState] {
-				// Check if the event matches
-				if transition.Event == eventName || transition.Event == "" {
-					// Evaluate guard
-					guardPasses, err := m.evaluateGuard(transition.Guard)
-					if err != nil {
-						return nil, fmt.Errorf("failed to evaluate guard for transition %s: %w", transition.Label, err)
-					}
-					if guardPasses {
-						enabled = append(enabled, transition)
-						break // Only add once per transition
-					}
-				}
-			}
-		}
-	}
-
-	return enabled, nil
+	return root
 }
 
-// resolveConflicts resolves conflicts between enabled transitions.
-// Priority is given to transitions originating from deeper states in the hierarchy.
-func (m *MachineWrapper) resolveConflicts(enabled []*sc.Transition) ([]*sc.Transition, error) {
-	if len(enabled) <= 1 {
-		return enabled, nil
+// fire takes transitions, updating active and the machine configuration.
+// Done events raised by entering final states are appended to internal.
+func (m *MachineWrapper) fire(x *chartIndex, transitions []*sc.Transition, active map[string]bool, internal *[]string) error {
+	if m.Configuration.History == nil {
+		m.Configuration.History = make(map[string]*sc.Configuration)
 	}
-
-	// For now, implement a simple conflict resolution:
-	// 1. Group transitions by their source states
-	// 2. Select the transition from the deepest state
-	// 3. Remove conflicting transitions
-	
-	selected := make(map[string]*sc.Transition)
-	
-	for _, transition := range enabled {
-		for _, sourceState := range transition.From {
-			// Get the depth of the source state
-			depth, err := m.statechart.GetDepth(StateLabel(sourceState))
-			if err != nil {
-				return nil, fmt.Errorf("failed to get depth of state %s: %w", sourceState, err)
-			}
-			
-			// Check if we have a better transition for this source state
-			key := sourceState
-			if existing, exists := selected[key]; exists {
-				existingDepth, err := m.statechart.GetDepth(StateLabel(existing.From[0]))
-				if err != nil {
-					return nil, fmt.Errorf("failed to get depth of existing state: %w", err)
-				}
-				if depth > existingDepth {
-					selected[key] = transition
-				}
-			} else {
-				selected[key] = transition
-			}
-		}
+	exited, entered, err := x.take(transitions, active, m.Configuration.History, transitionHooks{
+		exit: func(s *sc.State) error { return m.executeActions(s.ExitActions) },
+		transition: func(t *sc.Transition) error {
+			return m.executeActions(t.Actions)
+		},
+		enter: func(s *sc.State) error { return m.enter(x, s, active, internal) },
+	})
+	if err != nil {
+		return err
 	}
-
-	// Convert map back to slice
-	var result []*sc.Transition
-	seen := make(map[*sc.Transition]bool)
-	for _, transition := range selected {
-		if !seen[transition] {
-			result = append(result, transition)
-			seen[transition] = true
-		}
+	if m.observe != nil {
+		m.observe(exited, entered)
 	}
-
-	return result, nil
+	return m.setConfiguration(active)
 }
 
-// executeTransitions executes the given transitions.
-func (m *MachineWrapper) executeTransitions(transitions []*sc.Transition) error {
-	if len(transitions) == 0 {
+// enter runs the entry actions of s, which has just become active, and
+// appends the done events that entering it raises to internal.
+func (m *MachineWrapper) enter(x *chartIndex, s *sc.State, active map[string]bool, internal *[]string) error {
+	if err := m.executeActions(s.EntryActions); err != nil {
+		return err
+	}
+	p := x.parent[s.Label]
+	if !s.IsFinal || p == nil || p == x.root {
 		return nil
 	}
+	*internal = append(*internal, "done.state."+p.Label)
+	if gp := x.parent[p.Label]; gp != nil && gp.Type == sc.StateTypeParallel && x.isInFinalState(gp, active) {
+		*internal = append(*internal, "done.state."+gp.Label)
+	}
+	return nil
+}
 
-	// Compute the states to exit and enter
-	statesToExit, statesToEnter, err := m.computeStateChanges(transitions)
+// activeSet returns the labels of the active states.
+func (m *MachineWrapper) activeSet() map[string]bool {
+	active := make(map[string]bool, len(m.Configuration.States))
+	for _, r := range m.Configuration.States {
+		if r != nil {
+			active[r.Label] = true
+		}
+	}
+	return active
+}
+
+// setConfiguration makes active the machine configuration, keeping the
+// recorded history.
+func (m *MachineWrapper) setConfiguration(active map[string]bool) error {
+	refs := make([]*sc.StateRef, 0, len(active))
+	for label := range active {
+		refs = append(refs, &sc.StateRef{Label: label})
+	}
+	sorted, err := TopologicalSort(m.statechart, refs)
 	if err != nil {
-		return fmt.Errorf("failed to compute state changes: %w", err)
+		return err
 	}
-
-	// Exit states in reverse hierarchical order
-	if err := m.exitStates(statesToExit); err != nil {
-		return fmt.Errorf("failed to exit states: %w", err)
-	}
-
-	// Execute transition actions
-	for _, transition := range transitions {
-		for _, action := range transition.Actions {
-			if err := m.executeAction(action); err != nil {
-				return fmt.Errorf("failed to execute action %s: %w", action.Label, err)
-			}
-		}
-	}
-
-	// Enter states in hierarchical order
-	if err := m.enterStates(statesToEnter); err != nil {
-		return fmt.Errorf("failed to enter states: %w", err)
-	}
-
-	// Update configuration with the new states
-	m.updateConfiguration(statesToEnter)
-
+	m.Configuration = &sc.Configuration{States: sorted, History: m.Configuration.History}
 	return nil
-}
-
-// computeStateChanges computes which states to exit and enter based on the transitions.
-func (m *MachineWrapper) computeStateChanges(transitions []*sc.Transition) ([]string, []string, error) {
-	currentStates := make(map[string]bool)
-	for _, stateRef := range m.Configuration.States {
-		currentStates[stateRef.Label] = true
-	}
-
-	statesToExit := make(map[string]bool)
-	statesToEnter := make(map[string]bool)
-
-	for _, transition := range transitions {
-		// Mark source states for exit
-		for _, sourceState := range transition.From {
-			if currentStates[sourceState] {
-				statesToExit[sourceState] = true
-			}
-		}
-
-		// Mark target states for entry
-		for _, targetState := range transition.To {
-			statesToEnter[targetState] = true
-		}
-	}
-
-	// Convert to slices
-	var exitList []string
-	for state := range statesToExit {
-		exitList = append(exitList, state)
-	}
-
-	var enterList []string
-	for state := range statesToEnter {
-		enterList = append(enterList, state)
-	}
-
-	return exitList, enterList, nil
-}
-
-// exitStates executes exit actions for the given states.
-func (m *MachineWrapper) exitStates(states []string) error {
-	// TODO: Implement exit actions
-	return nil
-}
-
-// enterStates executes entry actions for the given states.
-func (m *MachineWrapper) enterStates(states []string) error {
-	// TODO: Implement entry actions  
-	return nil
-}
-
-// updateConfiguration updates the machine's configuration with the new states.
-func (m *MachineWrapper) updateConfiguration(newStates []string) {
-	var stateRefs []*sc.StateRef
-	for _, state := range newStates {
-		stateRefs = append(stateRefs, &sc.StateRef{Label: state})
-	}
-
-	// Compute default completion
-	config := &sc.Configuration{States: stateRefs}
-	completedConfig, err := DefaultCompletion(m.statechart, config)
-	if err != nil {
-		m.addError(fmt.Errorf("failed to compute default completion: %w", err))
-		return
-	}
-
-	m.Configuration = completedConfig
 }
 
 // cloneConfiguration creates a deep copy of a configuration.
@@ -466,20 +498,50 @@ func (m *MachineWrapper) cloneConfiguration(config *sc.Configuration) *sc.Config
 	return &sc.Configuration{States: states}
 }
 
-// evaluateGuard evaluates a guard condition against the current context.
-func (m *MachineWrapper) evaluateGuard(guard *sc.Guard) (bool, error) {
-	if guard == nil || guard.Expression == "" {
-		return true, nil // No guard means always pass
+// evaluateGuard evaluates guard against the current context and the
+// triggering event, which is empty for an eventless transition. A nil
+// guard is true.
+func (m *MachineWrapper) evaluateGuard(guard *sc.Guard, event string) (bool, error) {
+	if guard == nil {
+		return true, nil
 	}
-
-	// For now, implement a simple expression evaluator
-	// In a production system, you would want a proper expression parser/evaluator
-	result, err := m.evaluateExpression(guard.Expression)
+	evalContext := &EvaluationContext{
+		Variables:    m.Context,
+		ActiveStates: m.getActiveStateLabels(),
+		Statechart:   m.Statechart,
+		TimeContext: &TimeContext{
+			CurrentTime: time.Now().UnixMilli(),
+		},
+	}
+	if event != "" {
+		evalContext.Event = &sc.Event{Label: event}
+	}
+	result, err := globalGuardEvaluator.EvaluateGuard(guard, evalContext)
 	if err != nil {
-		return false, fmt.Errorf("failed to evaluate guard expression '%s': %w", guard.Expression, err)
+		return false, err
 	}
+	return result.Value, nil
+}
 
-	return result, nil
+// getActiveStateLabels returns the labels of currently active states
+func (m *MachineWrapper) getActiveStateLabels() []string {
+	var labels []string
+	for _, stateRef := range m.Configuration.States {
+		if stateRef != nil {
+			labels = append(labels, stateRef.Label)
+		}
+	}
+	return labels
+}
+
+// executeActions executes actions in order.
+func (m *MachineWrapper) executeActions(actions []*sc.Action) error {
+	for _, a := range actions {
+		if err := m.executeAction(a); err != nil {
+			return fmt.Errorf("action %s: %w", a.Label, err)
+		}
+	}
+	return nil
 }
 
 // executeAction executes an action, potentially modifying the machine context.
@@ -491,40 +553,6 @@ func (m *MachineWrapper) executeAction(action *sc.Action) error {
 	// For now, implement a simple action executor
 	// In a production system, you would have a registry of action handlers
 	return m.executeActionByLabel(action.Label)
-}
-
-// evaluateExpression evaluates a simple expression against the current context.
-// This is a simplified implementation for demonstration purposes.
-func (m *MachineWrapper) evaluateExpression(expression string) (bool, error) {
-	// Handle some common patterns
-	switch expression {
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
-	}
-
-	// Handle context field comparisons (simplified)
-	if expression == "context.count < 5" {
-		if count, ok := m.Context.Fields["count"]; ok {
-			if numValue, ok := count.GetKind().(*structpb.Value_NumberValue); ok {
-				return numValue.NumberValue < 5, nil
-			}
-		}
-		return false, nil
-	}
-
-	if expression == "context.count >= 5" {
-		if count, ok := m.Context.Fields["count"]; ok {
-			if numValue, ok := count.GetKind().(*structpb.Value_NumberValue); ok {
-				return numValue.NumberValue >= 5, nil
-			}
-		}
-		return false, nil
-	}
-
-	// Default to true for unknown expressions (you may want to change this)
-	return true, nil
 }
 
 // executeActionByLabel executes an action based on its label.
@@ -547,16 +575,24 @@ func (m *MachineWrapper) executeActionByLabel(label string) error {
 	}
 }
 
+// setCount sets the count field in the context.
+func (m *MachineWrapper) setCount(n float64) {
+	if m.Context.Fields == nil {
+		m.Context.Fields = make(map[string]*structpb.Value)
+	}
+	m.Context.Fields["count"] = structpb.NewNumberValue(n)
+}
+
 // incrementCount increments the count field in the context.
 func (m *MachineWrapper) incrementCount() error {
 	if count, ok := m.Context.Fields["count"]; ok {
 		if numValue, ok := count.GetKind().(*structpb.Value_NumberValue); ok {
-			m.Context.Fields["count"] = structpb.NewNumberValue(numValue.NumberValue + 1)
+			m.setCount(numValue.NumberValue + 1)
 			return nil
 		}
 	}
 	// Initialize count if it doesn't exist
-	m.Context.Fields["count"] = structpb.NewNumberValue(1)
+	m.setCount(1)
 	return nil
 }
 
@@ -564,18 +600,18 @@ func (m *MachineWrapper) incrementCount() error {
 func (m *MachineWrapper) decrementCount() error {
 	if count, ok := m.Context.Fields["count"]; ok {
 		if numValue, ok := count.GetKind().(*structpb.Value_NumberValue); ok {
-			m.Context.Fields["count"] = structpb.NewNumberValue(numValue.NumberValue - 1)
+			m.setCount(numValue.NumberValue - 1)
 			return nil
 		}
 	}
 	// Initialize count if it doesn't exist
-	m.Context.Fields["count"] = structpb.NewNumberValue(-1)
+	m.setCount(-1)
 	return nil
 }
 
 // resetCount resets the count field in the context to zero.
 func (m *MachineWrapper) resetCount() error {
-	m.Context.Fields["count"] = structpb.NewNumberValue(0)
+	m.setCount(0)
 	return nil
 }
 
