@@ -106,6 +106,14 @@ def chartC6 : Chart :=
 def chartC7 : Chart :=
   ⟨orState "__root__" "A" [leaf "A", leaf "B"], [completion "ab" "A" "B", completion "ba" "B" "A"]⟩
 
+-- Starting in parent-first order must detect the same cycle after two steps.
+private def cycleTrace (r : Reaction) := (stepLabels r.steps, r.config, r.diverged)
+
+#guard (runStatemate chartC7 ["__root__", "A"] []).map cycleTrace =
+  [([["ab"], ["ba"]], ["A", "__root__"], true)]
+#guard (runUML chartC7 false ["__root__", "A"] [] []).map cycleTrace =
+  [([["ab"], ["ba"]], ["A", "__root__"], true)]
+
 def chartC8 : Chart :=
   ⟨andState "__root__"
     [orState "left" "A" [leaf "A", leaf "B", leaf "C"], orState "right" "D" [leaf "D", leaf "E"]],

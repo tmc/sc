@@ -348,10 +348,7 @@ func TestLeanReactions(t *testing.T) {
 			if !slices.Equal(sortedLabels(initial), sortedLabels(goInitial)) {
 				t.Fatalf("initial: Go %v, Lean %v", goInitial, initial)
 			}
-			// Configurations are sets. Start the list-based Lean cycle
-			// detector in the canonical representation its nextConfig uses.
-			// TestLeanCycleDifference retains the noncanonical counterexample.
-			r.Config = sortedLabels(goInitial)
+			r.Config = goInitial
 			r.Op = "reactions"
 			inputs := [][]string{nil, {"e"}, {"e", "f"}, {"f", "e"}, {"e", "e"}, {"i"}, {"unknown"}}
 			for v := SemanticsFixpoint; v <= SemanticsUML; v++ {
@@ -454,7 +451,6 @@ func TestLeanQueuedReactions(t *testing.T) {
 		for _, s := range rt.Configuration.States {
 			r.Config = append(r.Config, s.Label)
 		}
-		r.Config = sortedLabels(r.Config)
 		for _, priority := range []bool{false, true} {
 			for _, queue := range [][]string{{"e", "f"}, {"f", "e"}, {"e", "e"}, {"i", "e", "f"}} {
 				for _, input := range [][]string{nil, {"e"}, {"f"}} {
@@ -567,29 +563,32 @@ func TestLeanConstraints(t *testing.T) {
 	}
 }
 
-func TestLeanCycleDifference(t *testing.T) {
+// The cycle A → B → A must return to A after two steps even when the
+// supplied configuration lists the parent first and nextConfig sorts it.
+func TestLeanCycle(t *testing.T) {
 	p := startLean(t)
 	c := chartC7()
 	r := leanChart(t, c)
-	r.Op, r.Variant = "reactions", SemanticsStatemate
-	// Same configuration set as [A,__root__], but a different list.
-	r.Config = []string{"__root__", "A"}
-	var got []leanReaction
-	p.call(t, r, &got)
-	rs, err := c.Reactions(SemanticsStatemate, &ReconciledRuntime{Configuration: &sc.Configuration{States: stateRefs(r.Config)}})
-	if err != nil {
-		t.Fatal(err)
+	r.Op = "reactions"
+	for _, config := range [][]string{{"__root__", "A"}, {"A", "__root__"}} {
+		r.Config = config
+		rt := &ReconciledRuntime{Configuration: &sc.Configuration{States: stateRefs(config)}}
+		for _, v := range []SemanticsVariant{SemanticsStatemate, SemanticsUML} {
+			r.Variant = v
+			var got []leanReaction
+			p.call(t, r, &got)
+			rs, err := c.Reactions(v, rt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := goReactionOutputs(t, rs)
+			if len(want) != 1 || !want[0].Diverged || len(want[0].Steps) != 2 ||
+				!slices.Equal(sortedLabels(want[0].Config), []string{"A", "__root__"}) ||
+				!slices.Equal(reactionKeys(got), reactionKeys(want)) {
+				t.Errorf("%s from %v: Go %v, Lean %v", v, config, want, got)
+			}
+		}
 	}
-	want := goReactionOutputs(t, rs)
-	if len(got) != 1 || len(want) != 1 || !got[0].Diverged || !want[0].Diverged ||
-		len(want[0].Steps) != 2 || len(got[0].Steps) != 3 {
-		t.Fatalf("cycle difference changed: Go %v, Lean %v", want, got)
-	}
-	if !slices.Equal(sortedLabels(want[0].Config), []string{"A", "__root__"}) ||
-		!slices.Equal(sortedLabels(got[0].Config), []string{"B", "__root__"}) {
-		t.Fatalf("cycle endpoints changed: Go %v, Lean %v", want, got)
-	}
-	t.Log("documented difference: Go detects a repeated configuration set; Lean compares configuration lists")
 }
 
 func TestLeanSourcePriorityDifference(t *testing.T) {

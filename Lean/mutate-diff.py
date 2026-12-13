@@ -43,6 +43,8 @@ MUTATIONS = [
     ("lean-C15-restrictive", "Lean/SC/Constraints.lean",
      "normalizeLabels t1.generated = normalizeLabels t2.generated",
      "t1.generated.Perm t2.generated", "TestLeanConstraints"),
+    ("lean-cycle-order", "Lean/SC/Reactions.lean",
+     "internalPriority fuel (v.cycleKey :: seen)", "internalPriority fuel (v :: seen)", "TestLeanCycle"),
     ("lean-queue-order", "Lean/SC/Reactions.lean",
      "if internalPriority then generated ++ queue else queue ++ generated",
      "if internalPriority then queue ++ generated else generated ++ queue",

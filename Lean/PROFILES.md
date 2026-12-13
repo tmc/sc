@@ -46,16 +46,16 @@ beyond the paper's input domain. The adapter assumes unique labels, explicit
 OR defaults and only `raise:`, `emit:` or `send:` actions. It excludes
 guards, state actions, history and explicit transition priorities.
 
-## Two reproducible differences
+## Cycle detection and priority
 
-* `TestLeanCycleDifference` starts the completion cycle A → B → A in
-  `[__root__, A]`. Go compares configuration sets and stops at A after two
-  steps. Lean compares lists and stops at B after three. Agreement tests
-  sort configurations first. A repeated valuation or the 256-step limit
-  can set the divergence flag. Neither proves nontermination.
+* `TestLeanCycle` starts A → B → A in both list orders. STATEMATE and UML
+  stop at A after two steps. Lean proves that the keys compare configurations
+  and STATEMATE inputs as sets, and UML queues as lists. A repeated valuation
+  or the 256-step limit can set the divergence flag. Neither proves
+  nontermination.
 * `TestLeanSourcePriorityDifference` compares {P, a1} and {P, b1} under
   parallel P. Go removes the redundant ancestor and finds no priority.
   Lean retains P and finds priority in both directions. The agreement
   tests use source sets with no ancestor pairs.
 
-Both tests assert the discrepancy. Passing them means it persists.
+The priority test passes while this discrepancy persists.

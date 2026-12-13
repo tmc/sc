@@ -1,4 +1,4 @@
-import SC.Step
+import SC.HierarchyFacts
 
 namespace SC
 
@@ -272,15 +272,38 @@ def runFixpoint (chart : Chart) (config input : List String) : List Reaction :=
   (steps chart SemanticsVariant.fixpoint config input).map fun step =>
     ⟨[step], nextConfig chart.root config step, false⟩
 
+-- Store keys in the visited list. Configurations and STATEMATE inputs
+-- are sets. A UML queue preserves both order and repetitions.
+def Valuation.cycleKey (v : Valuation) : Valuation :=
+  ⟨normalizeLabels v.config, normalizeLabels v.input⟩
+
+def UMLValuation.cycleKey (v : UMLValuation) : UMLValuation :=
+  ⟨normalizeLabels v.config, v.queue⟩
+
+private theorem normalizeLabels_eq_iff {a b : List String} :
+    normalizeLabels a = normalizeLabels b ↔ ∀ x, x ∈ a ↔ x ∈ b := by
+  refine ⟨?_, normalizeLabels_congr⟩
+  intro h x
+  rw [← mem_normalizeLabels, h, mem_normalizeLabels]
+
+theorem Valuation.cycleKey_eq_iff (v w : Valuation) :
+    v.cycleKey = w.cycleKey ↔
+      (∀ s, s ∈ v.config ↔ s ∈ w.config) ∧ (∀ e, e ∈ v.input ↔ e ∈ w.input) := by
+  simp only [cycleKey, mk.injEq, normalizeLabels_eq_iff]
+
+theorem UMLValuation.cycleKey_eq_iff (v w : UMLValuation) :
+    v.cycleKey = w.cycleKey ↔ (∀ s, s ∈ v.config ↔ s ∈ w.config) ∧ v.queue = w.queue := by
+  simp only [cycleKey, mk.injEq, normalizeLabels_eq_iff]
+
 -- runSuperstep mirrors reconciled.go runStatemateSuperstep.
 def runSuperstep (chart : Chart) : Nat -> List Valuation -> Valuation -> List Reaction
   | 0, _, v => [⟨[], v.config, true⟩]
   | fuel + 1, seen, v =>
-      if v ∈ seen then [⟨[], v.config, true⟩]
+      if v.cycleKey ∈ seen then [⟨[], v.config, true⟩]
       else if StatemateStable chart v then [⟨[], v.config, false⟩]
       else
         (steps chart SemanticsVariant.statemate v.config v.input).flatMap fun step =>
-          (runSuperstep chart fuel (v :: seen) (statemateNext chart v step)).map
+          (runSuperstep chart fuel (v.cycleKey :: seen) (statemateNext chart v step)).map
             (Reaction.prepend step)
 
 def runStatemate (chart : Chart) (config input : List String) : List Reaction :=
@@ -305,12 +328,12 @@ def runUMLQueue (chart : Chart) (internalPriority : Bool) :
     Nat -> List UMLValuation -> UMLValuation -> List Reaction
   | 0, _, v => [⟨[], v.config, true⟩]
   | fuel + 1, seen, v =>
-      if v ∈ seen then [⟨[], v.config, true⟩]
+      if v.cycleKey ∈ seen then [⟨[], v.config, true⟩]
       else
         let continue_ := fun (input tail : List String) =>
           (steps chart SemanticsVariant.uml v.config input).flatMap fun step =>
             (permutations (generatedEvents step)).eraseDups.flatMap fun order =>
-              (runUMLQueue chart internalPriority fuel (v :: seen)
+              (runUMLQueue chart internalPriority fuel (v.cycleKey :: seen)
                 ⟨nextConfig chart.root v.config step, enqueue internalPriority order tail⟩).map
                 (Reaction.prepend step)
         match decide (UMLStable chart v.config), v.queue with
