@@ -3,15 +3,13 @@
 package semantics
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,15 +19,11 @@ import (
 	"github.com/tmc/sc"
 )
 
-// The lean tag makes this an explicit integration check. A missing Lean
-// installation fails the check; it never turns a missing tool into coverage.
-// The driver uses only the standard library: the sibling difftest module
-// currently requires Go 1.27, beyond this module's Go 1.24 toolchain.
+// Tests built with the lean tag require the toolchain in lean-toolchain.
 type leanProcess struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	out    *json.Decoder
-	stderr bytes.Buffer
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	out   *json.Decoder
 }
 
 func startLean(t *testing.T) *leanProcess {
@@ -47,7 +41,7 @@ func startLean(t *testing.T) *leanProcess {
 	}
 	p := &leanProcess{}
 	p.cmd = exec.CommandContext(t.Context(), filepath.Join(dir, ".lake/build/bin/scdiff"))
-	p.cmd.Stderr = &p.stderr
+	p.cmd.Stderr = os.Stderr
 	p.stdin, err = p.cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +51,7 @@ func startLean(t *testing.T) *leanProcess {
 		p.stdin.Close()
 		t.Fatal(err)
 	}
-	p.out = json.NewDecoder(bufio.NewReader(stdout))
+	p.out = json.NewDecoder(stdout)
 	if err := p.cmd.Start(); err != nil {
 		p.stdin.Close()
 		stdout.Close()
@@ -216,6 +210,11 @@ func (p *leanProcess) call(t *testing.T, r leanRequest, result any) {
 	}
 	if a.Error != "" {
 		t.Fatalf("Lean %s: %s", r.Op, a.Error)
+	}
+	// An empty array is a valid result. JSON null would silently
+	// decode to a nil slice and compare equal to an empty array.
+	if len(a.Result) == 0 || a.Result[0] != '[' {
+		t.Fatalf("Lean %s: expected array, got %s", r.Op, a.Result)
 	}
 	if err := json.Unmarshal(a.Result, result); err != nil {
 		t.Fatalf("Lean %s: decode %s: %v", r.Op, a.Result, err)
@@ -493,8 +492,14 @@ func TestLeanPriority(t *testing.T) {
 			r.Variant = v
 			var got [][]bool
 			p.call(t, r, &got)
+			if len(got) != len(c.Transitions) {
+				t.Fatalf("Lean priority: got %d rows, want %d", len(got), len(c.Transitions))
+			}
 			e := newReconciledEngine(c, ReconciledOptions{})
 			for i, a := range c.Transitions {
+				if len(got[i]) != len(c.Transitions) {
+					t.Fatalf("Lean priority row %d: got %d columns, want %d", i, len(got[i]), len(c.Transitions))
+				}
 				for j, b := range c.Transitions {
 					want, err := e.higherPriority(a, b, v)
 					if err != nil {
@@ -605,20 +610,20 @@ func TestLeanCycle(t *testing.T) {
 	}
 }
 
-// Check the comparison itself: queue order and reaction sequence must
-// survive, while transition-set and configuration order must not matter.
+// The comparison preserves step order and ignores the order of
+// transitions within a step and states within a configuration.
 func TestLeanReactionProjection(t *testing.T) {
 	a := []leanReaction{{Steps: [][]string{{"a", "b"}, {"c"}}, Config: []string{"A", "B"}}}
 	b := []leanReaction{{Steps: [][]string{{"b", "a"}, {"c"}}, Config: []string{"B", "A"}}}
-	if !reflect.DeepEqual(reactionKeys(a), reactionKeys(b)) {
+	if !slices.Equal(reactionKeys(a), reactionKeys(b)) {
 		t.Fatal("set order changed reaction")
 	}
 	b[0].Steps = [][]string{{"c"}, {"a", "b"}}
-	if reflect.DeepEqual(reactionKeys(a), reactionKeys(b)) {
+	if slices.Equal(reactionKeys(a), reactionKeys(b)) {
 		t.Fatal("step order was lost")
 	}
 	b = []leanReaction{{Steps: a[0].Steps, Config: a[0].Config, Diverged: true}}
-	if reflect.DeepEqual(reactionKeys(a), reactionKeys(b)) {
+	if slices.Equal(reactionKeys(a), reactionKeys(b)) {
 		t.Fatal("divergence was lost")
 	}
 }
