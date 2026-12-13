@@ -51,24 +51,26 @@ func TestReactionsTheorem7(t *testing.T) {
 
 	for _, tt := range []struct {
 		variant SemanticsVariant
-		count   int
+		first   []string
 		reaches bool
 	}{
-		{SemanticsFixpoint, 2, false},
-		{SemanticsStatemate, 1, true},
+		{SemanticsFixpoint, []string{"ti,tk", "tj,tl"}, false},
+		{SemanticsStatemate, []string{"ti,tj"}, true},
 	} {
 		t.Run(tt.variant.String(), func(t *testing.T) {
 			rs, err := c.Reactions(tt.variant, nil, "i", "j")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(rs) != tt.count {
-				t.Fatalf("got %d reactions, want %d", len(rs), tt.count)
-			}
+			var first []string
 			for _, r := range rs {
 				if r.Diverged {
 					t.Fatal("first reaction diverged")
 				}
+				if len(r.Steps) == 0 {
+					t.Fatal("empty reaction to i and j")
+				}
+				first = append(first, transitionSetKey(r.Steps[0].Transitions))
 				after, err := c.Reactions(tt.variant, r.Final, "g")
 				if err != nil {
 					t.Fatal(err)
@@ -80,6 +82,10 @@ func TestReactionsTheorem7(t *testing.T) {
 				if slices.Contains(got, "x1") != tt.reaches {
 					t.Errorf("after %v and g reached %v, want x1 active = %t", labels(r.Final.Configuration), got, tt.reaches)
 				}
+			}
+			slices.Sort(first)
+			if !slices.Equal(first, tt.first) {
+				t.Errorf("first steps = %q, want %q", first, tt.first)
 			}
 		})
 	}
