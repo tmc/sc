@@ -68,6 +68,44 @@ example : ¬ (Reaction.mk [[left]] ["B"] false).Covers [[left]] ["C"] := by
 
 end
 
+-- Two completions compete at A. The self-loop reaches a repeated
+-- valuation. Only B is a witnessed final state, even though the search
+-- also visits A. The cutoff prevents a negative answer.
+section
+open SC.Examples
+
+private def choice : Chart :=
+  ⟨orState "root" "A" [leaf "A", leaf "B"],
+    [completion "retry" "A" "A", completion "exit" "A" "B"]⟩
+
+example : IsStatechart choice := by decide
+example : canFinishIn (runStatemate choice choice.initial []) (fun c => "A" ∈ c) = none := by decide
+example : canFinishIn (runStatemate choice choice.initial []) (fun c => "B" ∈ c) =
+    some true := by decide
+example : canFinishIn (runSingleEvent choice choice.initial ["e"]) (fun c => "A" ∈ c) =
+    none := by decide
+
+example : ∃ steps final, UMLReaction choice true choice.initial [] [] steps final ∧ "B" ∈ final := by
+  have h : canFinishIn (runUML choice true choice.initial [] []) (fun c => "B" ∈ c) =
+      some true := by decide
+  exact (canFinishIn.uml h).mpr rfl
+
+-- The e transition makes f relevant. Fixpoint can take only e from A.
+-- Giving single-event STATEMATE e before f returns to A.
+example : ¬ ∃ step final,
+    FixpointReaction chartC12 chartC12.initial ["f", "e"] step final ∧ "A" ∈ final := by
+  have h : canFinishIn (runFixpoint chartC12 chartC12.initial ["f", "e"]) (fun c => "A" ∈ c) =
+      some false := by decide
+  simpa using canFinishIn.fixpoint (by decide) h
+
+example : ∃ steps final,
+    SingleEventStatemateReaction chartC12 chartC12.initial ["f", "e"] steps final ∧ "A" ∈ final := by
+  have h : canFinishIn (runSingleEvent chartC12 chartC12.initial ["f", "e"]) (fun c => "A" ∈ c) =
+      some true := by decide
+  exact (canFinishIn.singleEvent h).mpr rfl
+
+end
+
 -- The join needs transitions with distinct external triggers.
 example : ¬ SingleTrigger Examples.CompletionJoin.chart := by decide +kernel
 
@@ -143,6 +181,34 @@ example : ¬ SingleTrigger Examples.CompletionJoin.chart := by decide +kernel
 #guard_msgs in #check runUML_complete
 /-- info: 'SC.runUML_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms runUML_complete
+
+/-- info: SC.canFinishIn.fixpoint {chart : Chart} {config input : List String} {p : List String → Prop} [DecidablePred p]
+  {b : Bool} (ne : input ≠ []) (h : canFinishIn (runFixpoint chart config input) p = some b) :
+  (∃ step final, FixpointReaction chart config input step final ∧ p final) ↔ b = true -/
+#guard_msgs in #check canFinishIn.fixpoint
+/-- info: 'SC.canFinishIn.fixpoint' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms canFinishIn.fixpoint
+
+/-- info: SC.canFinishIn.statemate {chart : Chart} {config input : List String} {p : List String → Prop} [DecidablePred p]
+  {b : Bool} (h : canFinishIn (runStatemate chart config input) p = some b) :
+  (∃ steps final, StatemateReaction chart config input steps final ∧ p final) ↔ b = true -/
+#guard_msgs in #check canFinishIn.statemate
+/-- info: 'SC.canFinishIn.statemate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms canFinishIn.statemate
+
+/-- info: SC.canFinishIn.singleEvent {chart : Chart} {config input : List String} {p : List String → Prop} [DecidablePred p]
+  {b : Bool} (h : canFinishIn (runSingleEvent chart config input) p = some b) :
+  (∃ steps final, SingleEventStatemateReaction chart config input steps final ∧ p final) ↔ b = true -/
+#guard_msgs in #check canFinishIn.singleEvent
+/-- info: 'SC.canFinishIn.singleEvent' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms canFinishIn.singleEvent
+
+/-- info: SC.canFinishIn.uml {chart : Chart} {config input : List String} {p : List String → Prop} [DecidablePred p]
+  {b priority : Bool} {queue : List String} (h : canFinishIn (runUML chart priority config queue input) p = some b) :
+  (∃ steps final, UMLReaction chart priority config queue input steps final ∧ p final) ↔ b = true -/
+#guard_msgs in #check canFinishIn.uml
+/-- info: 'SC.canFinishIn.uml' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms canFinishIn.uml
 
 /-- info: SC.Examples.theorem3External_statement_false : ¬theorem3External_statement -/
 #guard_msgs in #check Examples.theorem3External_statement_false

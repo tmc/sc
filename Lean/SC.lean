@@ -29,7 +29,9 @@ import SC.CompletionJoin
 `SC.Chart` pairs a hierarchy of states with transitions. Check a chart
 with `SC.IsStatechart`, compute a reaction with `SC.runStatemate`, and use
 `SC.runStatemate_sound` and `SC.runStatemate_complete` to relate the
-computed results to the rules.
+computed results to the rules. `SC.canFinishIn` checks a predicate
+on final configurations. `SC.canFinishIn.statemate` turns a definite
+answer into a proof about the corresponding reactions.
 
 `SC.Coincidence` states the comparisons from Eshuis (2009), Sect. 5.
 See `Lean/README.md` for the proofs, counterexamples and assumptions.

@@ -27,6 +27,10 @@ result is a legal reaction. Could the evaluator have missed another one?
 `first_tick_unique` uses `runStatemate_complete` to prove that every
 legal first reaction takes the same step and ends at yellow.
 
+For a shorter proof that the first reaction cannot end at red, see
+[`canFinishIn`](../../Lean/README.md#executable-reactions). It reports
+an unknown result if the search stopped early without finding a match.
+
 Try changing the first transition to go directly from green to red.
 Lean rejects the old proof about yellow. Restore the transition and
 run `lake test` to check the [library](../../Lean/README.md).

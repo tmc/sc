@@ -69,6 +69,16 @@ def toggle : Chart :=
 example : IsStatechart toggle := by decide
 example : SingleTrigger toggle := by decide
 #eval (runStatemate toggle toggle.initial ["press"]).map (·.config)
+
+-- Two copies in one input set count as one press.
+example : ¬ ∃ steps final,
+    StatemateReaction toggle toggle.initial ["press", "press"] steps final ∧ "off" ∈ final := by
+  have h : canFinishIn (runStatemate toggle toggle.initial ["press", "press"])
+      (fun c => "off" ∈ c) = some false := by decide
+  simpa using canFinishIn.statemate h
+
+example : canFinishIn (runSingleEvent toggle toggle.initial ["press", "press"])
+    (fun c => "off" ∈ c) = some true := by decide
 ```
 
 ## Executable reactions
@@ -98,6 +108,19 @@ When all results are complete, `Reaction.Covers.of_done` rules out the
 prefix case. [TrafficLight.lean](TrafficLight.lean) uses this to prove
 the first reaction is unique. Fixpoint has no cutoff and its reaction
 relation requires nonempty input.
+
+To ask whether a reaction can end in a state, pass a decidable
+predicate on the final configuration to [`canFinishIn`](SC/Completeness.lean).
+In the example above, STATEMATE treats two copies of press as a single
+event. The proof rules out ending at off. With the same input,
+`runSingleEvent` delivers both presses and returns to off.
+
+A completed witness gives `some true`, even if another branch was cut off.
+With no witness, the answer is `some false` if every branch finished and
+`none` otherwise. The theorems `canFinishIn.fixpoint` (nonempty input),
+`canFinishIn.statemate`, `canFinishIn.singleEvent` and `canFinishIn.uml`
+relate either Boolean answer to the existence of a reaction satisfying
+the predicate.
 
 ## Model
 

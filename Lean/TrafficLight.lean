@@ -44,6 +44,13 @@ theorem first_tick_unique {steps : List (List Transition)} {final : List String}
   obtain ⟨same, reached⟩ := covers.of_done rfl
   exact ⟨same.symm, reached.symm⟩
 
+-- A negative answer needs every branch. The search found no first
+-- reaction ending at red and none of its branches was cut off.
+example : ¬ ∃ steps final, StatemateReaction light light.initial ["TIMER"] steps final ∧
+    "red" ∈ final := by
+  have h : canFinishIn (tick light.initial) (fun c => "red" ∈ c) = some false := by decide
+  simpa using canFinishIn.statemate h
+
 def secondTick : List Reaction :=
   (tick light.initial).flatMap fun r => tick r.config
 
