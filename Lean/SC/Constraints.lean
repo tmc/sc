@@ -345,7 +345,7 @@ def C16 : Prop :=
     ¬ TransitionsConsistent chart.root tc ti
 
 -- C17: under UML, internal events have priority over external ones. The
--- paper states it as a requirement on the semantics (Sect. 4.5); Go
+-- paper states it as a requirement on the semantics (Sect. 4.3). Go
 -- makes it an option, UMLInternalPriority, and reports a violation only
 -- for charts with both external and internal transitions.
 def C17 (internalPriority : Bool) : Prop :=
@@ -353,9 +353,9 @@ def C17 (internalPriority : Bool) : Prop :=
 
 end
 
--- The paper's C17 constrains the UML semantics rather than the chart:
--- internal events have priority over external ones, so enqueue puts
--- generated events in front of the queue (Sect. 4.5).
+-- C17 requires internal events to precede external events (Sect. 4.3).
+-- Our implementation puts each new batch in front of the entire queue,
+-- even ahead of older internal events.
 def C17Paper (internalPriority : Bool) : Prop :=
   internalPriority = true
 

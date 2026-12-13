@@ -124,3 +124,13 @@ end
 #guard_msgs in #check runUML_complete
 /-- info: 'SC.runUML_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms runUML_complete
+
+/-- info: SC.Examples.theorem3External_statement_false : ¬theorem3External_statement -/
+#guard_msgs in #check Examples.theorem3External_statement_false
+/-- info: 'SC.Examples.theorem3External_statement_false' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Examples.theorem3External_statement_false
+
+/-- info: SC.Examples.theorem4External_statement_false : ¬theorem4External_statement -/
+#guard_msgs in #check Examples.theorem4External_statement_false
+/-- info: 'SC.Examples.theorem4External_statement_false' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Examples.theorem4External_statement_false

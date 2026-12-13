@@ -19,4 +19,5 @@ import SC.Theorem5
 import SC.Theorem7
 import SC.Theorem8
 import SC.Examples
+import SC.CompletionJoin
 import SC.WellFormed

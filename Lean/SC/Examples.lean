@@ -1915,7 +1915,7 @@ example (n : Nat) : ∀ e ∈ (preemptRun n).queue, e ∈ events completionPreem
 -- C11 does not apply, nor does it to cj and cf. seStatemate takes te or
 -- tf alone, and ce or cf leaves x or u before the other event arrives,
 -- so it never enters q. The chart met C2-C12 and C6Strict. With
--- consistent targets theorem5_statement holds (Theorem5.theorem5);
--- whether theorem3External_statement does is open.
+-- consistent targets theorem5_statement holds. CompletionJoin.lean
+-- refutes theorem3External_statement even with consistent targets.
 
 end SC.Examples

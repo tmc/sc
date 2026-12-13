@@ -393,15 +393,9 @@ def theorem1External_statement : Prop :=
     (FixpointOutcome chart config input config' ↔ StatemateOutcome chart config input config')
 
 -- Theorem 3 for one reaction to external input from a legal
--- configuration, with C6Strict for C6: the paper's proof takes the input
--- from E_ext (Sect. 5.3), and Examples.theorem3_statement_false uses
--- internal input. Proved for charts without completion transitions:
--- Theorem3.theorem3External_of_c1. Open with them: the one refutation
--- known, a join racing completion transitions (joinRace, a comment in
--- Examples.lean), needs forks whose targets are not consistent, which
--- Sect. 2.2.1 forbids. Theorem3.theorem3External_of_split reduces it to
--- theorem3Split_statement, and Theorem3.theorem3Split_of_cascade that to
--- theorem3Cascade_statement.
+-- configuration, with C6Strict. Proved under C1 by theorem3External_of_c1.
+-- With completions the statement fails even on external input. See
+-- Examples.theorem3External_statement_false in CompletionJoin.lean.
 def theorem3External_statement : Prop :=
   ∀ (chart : Chart) (config input config' : List String), IsStatechart chart ->
     ConstraintsC2C12 chart -> C6Strict chart -> LegalConfiguration chart.root config ->
@@ -409,10 +403,10 @@ def theorem3External_statement : Prop :=
     (∀ e ∈ input, e ∉ internalEvents chart) -> StatemateOutcome chart config input config' ->
     Relation.TransGen (SingleEventLeadsto chart) ⟨config, []⟩ ⟨config', []⟩
 
--- What theorem3External_statement needs in the case that is open: a
--- chart with a completion transition, and a reaction whose first step
--- takes transitions of two events. The paper's proof lets the events
--- occur one at a time (Sect. 5.3); here some event e of the input reacts
+-- A sufficient condition in the remaining case. It too fails on
+-- CompletionJoin. Consider a chart with a completion and a first step that
+-- takes transitions of two events. The paper lets the events occur one
+-- at a time (Sect. 5.3). Here some event e of the input reacts
 -- alone, reaching config1, and a reaction to other events of the input
 -- leads from config1 to config', unless config1 is config'.
 def theorem3Split_statement : Prop :=
@@ -430,8 +424,8 @@ def theorem3Split_statement : Prop :=
 -- theorem3Split_statement with the first step of the reaction to e
 -- fixed as the paper's base case fixes it (Sect. 5.3): no event of the
 -- step precedes e, and e takes the transitions of the step it
--- triggers. What is open is the rest of the paper's proof, the steps of
--- internal and completion transitions after it.
+-- triggers. The completion that generates i in CompletionJoin prevents
+-- this decomposition. See Examples.theorem3Cascade_statement_false.
 def theorem3Cascade_statement : Prop :=
   ∀ (chart : Chart) (config input config' : List String) (step : List Transition)
     (steps : List (List Transition)), IsStatechart chart -> ConstraintsC2C12 chart ->
@@ -495,8 +489,8 @@ def theorem2External_statement : Prop :=
 -- theorem3External_statement, and ComponentRelation for R_X. It follows
 -- from theorem4Runs_statement (Theorem4.theorem4External_of_runs).
 -- Proved for charts without completion transitions:
--- Theorem4.theorem4External_of_c1. Open in general, as
--- theorem3External_statement is.
+-- theorem4External_of_c1. With completions even one state can
+-- distinguish the runs. See Examples.theorem4External_statement_false.
 def theorem4External_statement : Prop :=
   ∀ (chart : Chart) (X : List String), IsStatechart chart -> ConstraintsC2C12 chart ->
     C6Strict chart -> SequentialComponent chart.root X ->
@@ -508,7 +502,7 @@ def theorem4External_statement : Prop :=
 -- component, as the run of the paper's proof is (Sect. 5.3). Theorem 8
 -- per run rests on it (Theorem8.theorem8Runs_of_theorem4Runs). Proved
 -- for charts without completion transitions: Theorem4.theorem4Runs_of_c1.
--- Open in general, as theorem3External_statement is.
+-- False in general. See Examples.theorem4Runs_statement_false.
 def theorem4Runs_statement : Prop :=
   ∀ (chart : Chart), IsStatechart chart -> ConstraintsC2C12 chart -> C6Strict chart ->
     ∀ π, IsRun (statemateExternalSTS chart) π -> ∃ π', IsRun (singleEventExternalSTS chart) π' ∧
@@ -647,7 +641,8 @@ def corollary4Fair_statement : Prop :=
 
 -- Theorem 8 for external input and fair UML runs.
 -- Theorem5.theorem8Fair_of_runs derives it from theorem8Runs_statement,
--- and Theorem8.theorem8Fair_of_theorem4Runs from theorem4Runs_statement.
+-- The broader theorem4Runs_statement fails on CompletionJoin, which
+-- violates C16 and so does not settle this case.
 -- Proved for charts without completion transitions:
 -- Theorem8.theorem8Fair_of_c1. Open in general.
 def theorem8Fair_statement : Prop :=
@@ -684,8 +679,8 @@ def theorem7Runs_statement : Prop :=
     (∀ π', IsRun (statemateExternalSTS chart) π' -> ∃ π, IsRun (fixpointExternalSTS chart) π ∧
       SameComponentFormulas chart.root InState InState π π')
 
--- It follows from theorem4Runs_statement
--- (Theorem8.theorem8Runs_of_theorem4Runs). Its second half, from UML to
+-- theorem8Runs_of_theorem4Runs assumes theorem4Runs_statement, which
+-- fails without C1. The second half of theorem8Runs_statement, UML to
 -- Statemate, is proved without C1: Theorem8.theorem8RunsUML. Proved for
 -- charts without completion transitions: Theorem8.theorem8Runs_of_c1.
 -- Open in general. theorem8Fair_statement rests on it
