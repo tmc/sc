@@ -220,9 +220,9 @@ theorem umlRun_moves {chart : Chart} {internalPriority : Bool} {v v' : UMLValuat
 
 -- Executable reactions.
 
--- A Reaction lists the steps taken and the final configuration.
--- diverged marks a reaction cut off by the fuel bound or by revisiting a
--- valuation (reconciled.go ReconciledReaction.Diverged).
+/-- The steps taken and the configuration they reach. When `diverged` is
+true, the search stopped at a repeated valuation or the fuel bound.
+The recorded steps may then be only a prefix of a terminating reaction. -/
 structure Reaction where
   steps : List (List Transition)
   config : List String
@@ -267,6 +267,8 @@ theorem perm_of_mem_permutations {α : Type} :
 -- MaxSteps in reconciled.go.
 def defaultFuel : Nat := 256
 
+/-- Test each candidate step with its own generated events added to the
+input set. Each result has one step, which can be empty. -/
 def runFixpoint (chart : Chart) (config input : List String) : List Reaction :=
   let input := normalizeLabels input
   (steps chart SemanticsVariant.fixpoint config input).map fun step =>
@@ -306,10 +308,11 @@ def runSuperstep (chart : Chart) : Nat -> List Valuation -> Valuation -> List Re
           (runSuperstep chart fuel (v.cycleKey :: seen) (statemateNext chart v step)).map
             (Reaction.prepend step)
 
+/-- Deliver the input set together and use each step's generated events
+as input to the next step, stopping at stability or a cutoff. -/
 def runStatemate (chart : Chart) (config input : List String) : List Reaction :=
   runSuperstep chart defaultFuel [] ⟨config, normalizeLabels input⟩
 
--- runSingleEvent mirrors reconciled.go runSingleEventStatemate.
 def runSingleEventOrder (chart : Chart) (pre : Reaction) : List String -> List Reaction
   | [] => [pre]
   | event :: events =>
@@ -319,6 +322,8 @@ def runSingleEventOrder (chart : Chart) (pre : Reaction) : List String -> List R
           runSingleEventOrder chart
             ⟨pre.steps ++ r.steps, r.config, r.diverged⟩ events
 
+/-- Run one STATEMATE reaction per event, trying all delivery orders.
+Repeated events are delivered separately. -/
 def runSingleEvent (chart : Chart) (config events : List String) : List Reaction :=
   ((permutations events).eraseDups.flatMap
     (runSingleEventOrder chart ⟨[], config, false⟩)).eraseDups
@@ -341,6 +346,9 @@ def runUMLQueue (chart : Chart) (internalPriority : Bool) :
         | true, event :: tail => continue_ [event] tail
         | false, queue => continue_ [] queue
 
+/-- Append each ordering of the incoming events to the queue and run to
+completion or a cutoff. With `internalPriority`, each step adds its generated
+events at the front of the queue. Otherwise it adds them at the back. -/
 def runUML (chart : Chart) (internalPriority : Bool) (config queue events : List String) :
     List Reaction :=
   ((permutations events).eraseDups.flatMap fun order =>

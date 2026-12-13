@@ -26,9 +26,6 @@ def completion (label source target : String) : Transition :=
 def stepLabels (steps : List (List Transition)) : List (List String) :=
   steps.map (·.map Transition.label)
 
-def _root_.SC.Chart.initial (chart : Chart) : List String :=
-  chart.root.initialConfiguration
-
 -- Figure 1 (reconciled_test.go TestReconciledFigure1Semantics). The Go
 -- test uses an AND root; the paper requires an OR root (Sect. 2.1).
 

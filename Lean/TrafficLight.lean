@@ -22,19 +22,19 @@ def yellow : Reaction :=
   ⟨[[timer "green" "yellow"]], ["__root__", "yellow"], false⟩
 
 -- Check the whole first result, including its transition and termination.
-theorem first_tick : tick light.root.initialConfiguration = [yellow] := by decide
+theorem first_tick : tick light.initial = [yellow] := by decide
 
 -- The executable result witnesses the inductive reaction relation.
-example : StatemateReaction light light.root.initialConfiguration ["TIMER"]
+example : StatemateReaction light light.initial ["TIMER"]
     yellow.steps yellow.config := by
   apply runStatemate_sound (r := yellow) (input := ["TIMER"])
-  · show yellow ∈ tick light.root.initialConfiguration
+  · show yellow ∈ tick light.initial
     rw [first_tick]
     exact List.mem_cons_self
   · rfl
 
 def secondTick : List Reaction :=
-  (tick light.root.initialConfiguration).flatMap fun r => tick r.config
+  (tick light.initial).flatMap fun r => tick r.config
 
 example : secondTick = [⟨[[timer "yellow" "red"]], ["__root__", "red"], false⟩] := by decide
 

@@ -77,7 +77,7 @@ def variant (n : Nat) : Except String SemanticsVariant :=
 def run (r : Request) : Except String Json := do
   let c ← chart r
   match r.op with
-  | "initial" => return toJson c.root.initialConfiguration
+  | "initial" => return toJson c.initial
   | "priority" =>
       let v ← variant r.variant
       return toJson (c.transitions.map fun a => c.transitions.map fun b =>
