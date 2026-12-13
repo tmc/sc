@@ -1,5 +1,6 @@
 namespace SC
 
+/-- A leaf, a choice of one child, or a parallel composition of all children. -/
 inductive StateKind where
   | basic
   | or
@@ -17,6 +18,9 @@ structure History where
   defaultTarget : String
   deriving Repr
 
+/-- A node of the state hierarchy. Labels identify states throughout
+the tree. An OR state's `defaultTarget` names one of its children.
+The four execution models do not use `histories`. -/
 structure State where
   label : String
   kind : StateKind
@@ -25,6 +29,7 @@ structure State where
   histories : List History
   deriving Repr
 
+/-- Named, single-source input syntax. Use `Chart` for execution and proofs. -/
 structure Statechart where
   name : String
   root : State

@@ -9,9 +9,9 @@ inductive SemanticsVariant where
   | uml
   deriving DecidableEq, Repr
 
--- A Transition has lists of sources and targets, so a transition with
--- several sources is a join and one with several targets is a fork
--- (Eshuis 2009, Sect. 2.2; reconciled.go uses From and To).
+/-- A transition joins all its sources and forks to all its targets.
+An `event` of `none` denotes a completion. The semantics determines
+when the events in `generated` become visible (Eshuis 2009, Sect. 2.2). -/
 structure Transition where
   label : String
   sources : List String

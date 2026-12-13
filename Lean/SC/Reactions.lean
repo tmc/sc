@@ -6,8 +6,8 @@ namespace SC
 -- for single-event STATEMATE), as inductive relations, and fuel-bounded
 -- executable versions that mirror reconciled.go and are proved sound.
 
--- A Valuation of the fixpoint and STATEMATE semantics is a configuration
--- and a set of input events (Sect. 3.2, 3.3).
+/-- A configuration and a set of input events for fixpoint and STATEMATE
+(Sect. 3.2–3.3). Both lists denote sets. -/
 structure Valuation where
   config : List String
   input : List String
@@ -98,8 +98,8 @@ def SingleEventStatemateReaction (chart : Chart) (config events : List String)
     (steps : List (List Transition)) (config' : List String) : Prop :=
   ∃ order, order.Perm events ∧ SingleEventRun chart config order steps config'
 
--- UML semantics (Sect. 3.4). A UML valuation has a queue in place of a
--- set of input events.
+/-- A UML configuration and its pending events (Sect. 3.4).
+Queue order and repeated events matter. -/
 structure UMLValuation where
   config : List String
   queue : List String
@@ -264,7 +264,7 @@ theorem perm_of_mem_permutations {α : Type} :
       obtain ⟨w, hw, hz⟩ := h
       exact (perm_of_mem_insertAll hz).trans ((perm_of_mem_permutations hw).cons x)
 
--- MaxSteps in reconciled.go.
+/-- Per-branch search bound for STATEMATE and UML, as in Go's `MaxSteps`. -/
 def defaultFuel : Nat := 256
 
 /-- Test each candidate step with its own generated events added to the

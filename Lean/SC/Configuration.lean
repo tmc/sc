@@ -49,11 +49,10 @@ theorem mem_normalizeLabels {label : String} {labels : List String} :
   | nil => simp
   | cons x xs ih => simp [mem_insertLabel, ih]
 
--- A legal configuration contains the root and the parent of each of its
--- states, exactly one child of each OR state it contains and all
--- children of each AND state it contains (configuration.go
--- ValidateConfiguration). The paper defines a configuration as a maximal
--- consistent set (Sect. 2.1); legalConfiguration_statement relates the two.
+/-- A configuration contains the root and all ancestors of active states,
+exactly one child of each active nonempty OR state and all children of
+each active AND state. See `legalConfiguration_iff` for equivalence with
+maximal consistent sets (Sect. 2.1). -/
 def LegalConfiguration (root : State) (config : List String) : Prop :=
   (∀ s ∈ config, s ∈ root.allLabels) ∧
     root.label ∈ config ∧
