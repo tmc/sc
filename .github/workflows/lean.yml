@@ -19,7 +19,7 @@ jobs:
           test: "true"
           use-github-cache: "false"
           leanchecker: "true"
-          leanchecker-args: "SC"
+          leanchecker-args: "SC TrafficLight Batch"
 
   agreement:
     runs-on: ubuntu-latest
