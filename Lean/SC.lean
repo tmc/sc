@@ -38,6 +38,11 @@ computed results to the rules. `SC.canFinishIn` checks a predicate
 on final configurations. `SC.canFinishIn.statemate` turns a definite
 answer into a proof about the corresponding reactions.
 
+`SC.explore` searches across reactions. `SC.compareDelivery` finds a
+shortest execution that reaches a state single-event delivery cannot.
+`SC.explore_fair_iff` relates single-event reachability to fair UML runs
+under the hypotheses of Theorems 5 and 6 with internal priority.
+
 `SC.Coincidence` states the comparisons from Eshuis (2009), Sect. 5.
 See `Lean/README.md` for the proofs, counterexamples and assumptions.
 -/

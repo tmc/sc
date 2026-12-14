@@ -35,6 +35,11 @@ Try changing the first transition to go directly from green to red.
 Lean rejects the old proof about yellow. Restore the transition and
 run `lake test` to check the [library](../../Lean/README.md).
 
+To search across reactions, run `lake exe explore`. This [second
+example](../../Lean/README.md#search-across-reactions) finds a state
+that a batch of events makes reachable. The search also checks that
+no sequence of single events can reach it.
+
 ## Go
 
 With Go 1.24 or later, validate the [JSON chart](../../testdata/traffic_light.json)

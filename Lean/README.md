@@ -7,7 +7,8 @@ The `SC` library defines four execution models from Rik Eshuis,
 evaluators, proves their relation to the rules and compares infinite runs.
 
 Start with the [traffic light](TrafficLight.lean), a [parallel chart](Batch.lean)
-or the [results by theorem](#results).
+or a [search for a distinguishing execution](#search-across-reactions).
+See also the [results by theorem](#results).
 
 ## Use the library
 
@@ -23,7 +24,7 @@ lake env lean --run Lean/Batch.lean
 ```
 
 `lake env leanchecker` replays the library. `make test-lean` runs the tests
-and replays the library and both examples.
+and replays the library and all three examples.
 
 The [toolchain](../lean-toolchain) pins Lean 4.34.0. The library uses
 only Lean and its bundled libraries. Go is needed for the separate
@@ -122,6 +123,93 @@ With no witness, the answer is `some false` if every branch finished and
 relate either Boolean answer to the existence of a reaction satisfying
 the predicate.
 
+## Search across reactions
+
+Which state can simultaneous input reach that single-event delivery can
+never reach? [FindJoin.lean](FindJoin.lean) asks this question of
+[CompletionJoin](#when-simultaneous-inputs-cannot-be-serialized). The
+only input is the chart.
+
+```sh
+lake exe explore
+```
+
+```text
+external events [e, f, g]
+STATEMATE reaches x1 in 6 moves
+  arrive [e, f]
+  fire   [te, tf]
+  fire   [tc]
+  fire   [ti]
+  arrive [g]
+  fire   [join]
+single-event STATEMATE excludes x1 (28 valuations)
+```
+
+Each arrival and each step counts as one move. The initial configuration
+is at depth zero. The search observes active states between steps, even
+before a reaction finishes. A valuation includes the pending events.
+Two visits to the same configuration with different input can have
+different successors.
+
+For a particular state, use [`explore`](SC/Explore.lean). For a condition
+on several active states, pass a Boolean predicate to `Model.search`.
+
+```lean
+import SC.CompletionJoin
+open SC SC.Explore SC.Examples.CompletionJoin
+
+def m : Model := ⟨chart, .statemate, chart.externalTriggers⟩
+
+#eval explore chart .statemate ["e", "f", "g"] "x1" 5  -- unknown
+#eval (m.search (fun c => c.contains "a2" && c.contains "c1") 4).verdict
+
+example : ¬ (Model.mk chart .singleEvent chart.externalTriggers).Activates "x1" := by
+  have h : (explore chart .singleEvent chart.externalTriggers "x1").verdict =
+      some false := by decide +kernel
+  simpa using explore_iff h
+```
+
+| Result | What Lean proves |
+| --- | --- |
+| `reachable trace` | `m.replay trace` checks the actions against the rules. The trace reaches the goal in the fewest moves (`search_reachable`). |
+| `unreachable vs` | `m.Closed goal vs` checks the initial valuation, exclusion of the goal and closure under successors. This rules out a hit at any depth (`Closed.excludes`). |
+| `unknown` | No hit through the requested depth (`search_unknown`). |
+
+`Result.verdict` gives `some true`, `some false` and `none` respectively.
+The depth limit defaults to 256. For a well-formed chart, `m.bound`
+suffices to decide the question (`search_complete`). It counts subsets
+of state names paired with subsets of possible pending events. Search
+visits only reachable valuations, but batch delivery still enumerates
+every nonempty subset of the external alphabet. Use small alphabets.
+A depth limit alone places no practical bound on memory.
+
+[`compareDelivery`](SC/Delivery.lean) first exhausts the single-event
+system. It then searches STATEMATE for any state missing from that
+set. Each search has its own depth budget. `lake exe explore --depth 9`
+reports `unknown` because closing the single-event system takes ten
+levels. `lake exe explore e f` reports agreement when g is unavailable.
+Agreement compares the reachability of individual state names. It says
+nothing about their order or which states can occur together.
+
+### From search to runs
+
+The alphabet restricts external arrivals. Generated events remain
+available even when absent from the alphabet. `chart.externalTriggers`
+covers all external triggers and is the default for `compareDelivery`.
+
+For a well-formed chart, [`search_run_iff`](SC/ExploreRuns.lean) connects
+a bounded search with all external-input runs when the alphabet covers
+those triggers. Removing irrelevant arrivals can only shorten a path.
+Conversely, [progress](SC/Progress.lean) lets a finite witness continue
+on an infinite run. The continuation can use names outside the chart,
+as allowed by the [input rules](#input).
+
+With the hypotheses of Theorems 5 and 6 and internal priority,
+`explore_fair_iff` transfers a definite single-event answer to occurrence
+of a state on a fair UML run. The proof uses stuttering equivalence.
+It imposes no queue bound and makes no claim about UML move counts.
+
 ## Model
 
 - States are named by strings. A configuration is a list of names read as
@@ -156,6 +244,9 @@ the predicate.
 | `Configuration.lean`, `Legality.lean` | Legal configurations, default completion; steps keep configurations legal |
 | `Reactions.lean` | Valuations, moves and reactions of the four semantics; executable reactions and their soundness |
 | `Completeness.lean` | Enumeration of every finite reaction up to reported cutoffs |
+| `Explore.lean`, `Delivery.lean` | Shortest executions, closed invariants and comparisons of delivery rules |
+| `Progress.lean`, `ExploreRuns.lean` | Step existence and the correspondence between finite search and runs |
+| `Crossed.lean` | Necessity of C12 for the fair-run comparison |
 | `Constraints.lean`, `Reach.lean` | C1–C17 (Sect. 4), decidable |
 | `Runs.lean` | STSs, runs, stuttering equivalence, PLTL-X, Lemma 2 |
 | `Coincidence.lean` | The STSs, the statements of Sect. 5 and corrected Lemma 1 |
@@ -192,7 +283,7 @@ over two enlarged run sets need not survive restriction to smaller sets.
 Applying a result to the paper requires checking the input domain and
 scheduling assumptions.
 
-For the counterexamples, Lean checks that the generated events belong
+For the explicit witnesses below, Lean checks that the generated events belong
 to E. It also checks the inputs of the witness reactions and every
 position of the witness runs. STATEMATE inputs have no duplicates. A UML
 queue can contain the same event from several arrivals. See the last
@@ -263,7 +354,9 @@ sequence** of single-event reactions reaching all three source states
 together, regardless of list order. It implies `cannot_serialize`.
 In the infinite run `witness_isRun`, STATEMATE reaches x1 on g.
 `singleEvent_never` excludes x1 from every single-event run. The
-difference persists even when we ignore stability.
+difference persists even when we ignore stability. The [search](#search-across-reactions)
+finds x1 independently. `CompletionJoin.shortest` proves that no
+STATEMATE run reaches it before move six.
 
 These witnesses prove `theorem3External_statement_false` and
 `theorem4External_statement_false`. They also rule out the proposed
@@ -349,6 +442,20 @@ For {tick, reset}, keeping just tick gives the first trace. Delivering
 both events separately can also return to the start. The chart fails
 C1 and C12. Its repeating run witnesses that a2 and b1 occur together.
 The last proof transfers this observation to a fair UML run.
+
+### Why event precedence matters
+
+In [Crossed](SC/Crossed.lean), e advances A and resets B. The event f
+advances B and resets A. Simultaneous input {e, f} advances both because
+neither reset is enabled at the start. The next g fires the join. With
+one event at a time, whichever event comes last resets the other region.
+
+This chart meets the hypotheses of `theorem8Fair_statement` except C12,
+even with C1 and strict C6. Each of e and f must precede the other.
+`Crossed.separation` proves that every fair external-input UML run avoids
+x1 while a STATEMATE run reaches it. `Crossed.fair_run` shows the set of
+fair runs is nonempty. Thus dropping C12 changes the result even for the
+single-state formula G ¬in(x1).
 
 ### What remains open
 
@@ -454,7 +561,7 @@ Differences between the paper, Go (`semantics/v1`) and this model:
 `C6Strict`, `C12Paper`, `C13Paper`, set-based `C14` and `C15Paper`, and
 Go's `C17`.
 
-### Deciding reachability
+### Deciding reachability for C12
 
 [Reach.lean](SC/Reach.lean) specifies bounded paths by `reachWithin`.
 The evaluator shares the reachable intermediate nodes at each depth.

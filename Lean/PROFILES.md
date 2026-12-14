@@ -4,7 +4,8 @@ The [Lean results](README.md#results) concern the model in `SC`. The Go
 [reaction enumerator](../semantics/v1/reconciled.go) and
 [constraint checker](../semantics/v1/reconciled_constraints.go) are
 **MODELED + TESTED**. The comparison gives finite evidence of agreement.
-It excludes the production runtime (`MachineWrapper`).
+It excludes the production runtime (`MachineWrapper`). The [search
+across reactions](README.md#search-across-reactions) runs entirely in Lean.
 
 ## Reproduce
 
@@ -13,7 +14,7 @@ Run from a clean checkout with the toolchain in `lean-toolchain`.
 ```sh
 lake build SC scdiff
 lake test
-lake env leanchecker SC TrafficLight Batch
+lake env leanchecker SC TrafficLight Batch FindJoin
 GOWORK=off go test -tags lean ./semantics/v1 -run '^TestLean' -count=1
 python3 Lean/mutate-diff.py
 ```

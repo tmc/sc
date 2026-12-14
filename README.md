@@ -9,8 +9,8 @@ together and when a new event becomes visible.
 
 This repository studies four sets of rules from
 [Rik Eshuis, *Reconciling statechart semantics*](https://doi.org/10.1016/j.scico.2008.09.001).
-The Lean library defines reactions, computes examples, and proves results
-about the model. The Go library enumerates reactions and provides a
+The Lean library defines reactions, finds shortest executions and proves
+results about the model. The Go library enumerates reactions and provides a
 separate runtime for executing charts.
 
 ## Try it
@@ -55,6 +55,18 @@ __root__
 red
 ```
 
+## Find a distinguishing execution
+
+```sh
+lake exe explore
+```
+
+The [Lean search](Lean/README.md#search-across-reactions) finds a state
+that simultaneous input can reach and single-event delivery cannot.
+It discovers x1, prints the six moves that reach it and checks the
+single-event system over 28 valuations. Lean proves the execution is
+shortest. Try `lake exe explore e f` to see what changes without g.
+
 ## Compare the rules
 
 In [Figure 1](Lean/SC/Examples.lean), two external events enable
@@ -80,6 +92,7 @@ and [input assumptions](Lean/README.md#input).
 | Question | Start here |
 | --- | --- |
 | Which states can be active together? | [Configurations](Lean/SC/Configuration.lean) and [legality proofs](Lean/SC/Legality.lean) |
+| Can a state ever be reached? | [Search and replay](Lean/SC/Explore.lean) and [fair UML runs](Lean/SC/ExploreRuns.lean) |
 | What constitutes a step? | [Step relation and enumeration](Lean/SC/Step.lean) |
 | What does a run observe? | [Runs and temporal logic](Lean/SC/Runs.lean) |
 | When do the models agree? | [Constraints](Lean/SC/Constraints.lean) and [statements](Lean/SC/Coincidence.lean) |
