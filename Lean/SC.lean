@@ -7,6 +7,7 @@ import SC.Step
 import SC.HierarchyFacts
 import SC.WellFormed
 import SC.Legality
+import SC.Progress
 import SC.Reactions
 import SC.Completeness
 import SC.Constraints
@@ -18,6 +19,7 @@ import SC.Theorem2
 import SC.Theorem3
 import SC.Theorem4
 import SC.Theorem5
+import SC.ExploreRuns
 import SC.Theorem7
 import SC.Theorem8
 import SC.SingleTrigger
