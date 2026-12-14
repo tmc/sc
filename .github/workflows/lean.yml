@@ -19,7 +19,7 @@ jobs:
           test: "true"
           use-github-cache: "false"
           leanchecker: "true"
-          leanchecker-args: "SC TrafficLight Batch"
+          leanchecker-args: "SC TrafficLight Batch FindJoin"
 
   agreement:
     runs-on: ubuntu-latest

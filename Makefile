@@ -4,7 +4,7 @@ test: test-lean test-go
 
 test-lean:
 	lake test
-	lake env leanchecker SC TrafficLight Batch
+	lake env leanchecker SC TrafficLight Batch FindJoin
 
 test-go:
 	go vet ./...

@@ -7,6 +7,10 @@ package SC where
 lean_lib SC where
   srcDir := "Lean"
 
+lean_exe explore where
+  srcDir := "Lean"
+  root := `FindJoin
+
 lean_exe scdiff where
   srcDir := "Lean"
   root := `Diff
@@ -14,4 +18,4 @@ lean_exe scdiff where
 @[test_driver]
 lean_lib SCTests where
   srcDir := "Lean"
-  roots := #[`SCTests, `TrafficLight, `Batch]
+  roots := #[`SCTests, `TrafficLight, `Batch, `FindJoin]
