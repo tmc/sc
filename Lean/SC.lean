@@ -26,6 +26,7 @@ import SC.Theorem8
 import SC.SingleTrigger
 import SC.Examples
 import SC.CompletionJoin
+import SC.Crossed
 
 /-!
 # Statecharts
