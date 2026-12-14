@@ -12,6 +12,7 @@ import SC.Completeness
 import SC.Constraints
 import SC.Runs
 import SC.Coincidence
+import SC.Explore
 import SC.Theorem1
 import SC.Theorem2
 import SC.Theorem3

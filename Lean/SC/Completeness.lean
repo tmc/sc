@@ -33,9 +33,9 @@ private theorem covers_prepend {r : Reaction} {s t : List Transition}
   · obtain ⟨rest, hr⟩ := h
     exact ⟨rest, by rw [List.cons_append, hr]⟩
 
--- Changing the representation of a step preserves both parts of the
--- successor valuation, including the order of normalized event names.
-private theorem find_step {chart : Chart} {variant : SemanticsVariant}
+/-- The enumerated representative of a step gives the same configuration
+and generated events, including the order of normalized names. -/
+theorem steps_complete_eq {chart : Chart} {variant : SemanticsVariant}
     {config input : List String} {step : List Transition}
     (h : IsStep chart variant config (stepInput variant input step) step) :
     ∃ s ∈ steps chart variant config input, (fun t => t ∈ s) = (fun t => t ∈ step) ∧
@@ -58,7 +58,7 @@ theorem runFixpoint_complete {chart : Chart} {config input final : List String}
     apply isStep_input_congr _ h.2.1
     intro e
     simp [stepInput, mem_normalizeLabels]
-  obtain ⟨s, hs, same, next, _⟩ := find_step hs
+  obtain ⟨s, hs, same, next, _⟩ := steps_complete_eq hs
   refine ⟨_, List.mem_map.mpr ⟨s, hs, rfl⟩, rfl, ?_, next.trans h.2.2.symm⟩
   simp only [stepSets, List.map_cons, same]
 
@@ -78,7 +78,7 @@ private theorem runSuperstep_complete {chart : Chart} {v w : Valuation}
       exact ⟨_, List.mem_cons_self, rfl, rfl⟩
     | step v step steps w hu hs tail =>
       rw [ite_eq_right hu]
-      obtain ⟨s, hs, same, next, gen⟩ := find_step hs
+      obtain ⟨s, hs, same, next, gen⟩ := steps_complete_eq hs
       obtain ⟨r, hr, covers⟩ := ih tail (v.cycleKey :: seen)
       refine ⟨_, List.mem_flatMap.mpr ⟨s, hs, List.mem_map.mpr ⟨r, ?_, rfl⟩⟩,
         covers_prepend same covers⟩
@@ -183,7 +183,7 @@ private theorem runUMLQueue_complete {chart : Chart} {priority : Bool} {v w : UM
     | step config _ _ _ order _ _ stable hs hp tail
     | completion config _ _ order _ _ stable hs hp tail =>
       simp only [stable, decide_true, decide_false]
-      obtain ⟨s, hs, same, next, gen⟩ := find_step hs
+      obtain ⟨s, hs, same, next, gen⟩ := steps_complete_eq hs
       obtain ⟨r, hr, covers⟩ := ih tail visited
       simp only [List.mem_flatMap, List.mem_map, List.mem_eraseDups]
       refine ⟨_, ⟨s, hs, order, ?_, r, ?_, rfl⟩, covers_prepend same covers⟩
