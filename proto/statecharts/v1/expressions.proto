@@ -64,7 +64,8 @@ import "google/protobuf/struct.proto";
  */
 message Expression {
   // Expression type: τ ∈ {RAW, CEL, STARLARK}
-  // Determines parsing and evaluation semantics
+  // Determines parsing and evaluation semantics.
+  // Unspecified with a non-empty source means CEL.
   ExpressionType type = 1;
 
   // Source string: src ∈ String (required)
@@ -104,6 +105,32 @@ message Expression {
 }
 
 /**
+ * Definition names a CEL expression for reuse.
+ *
+ * SEMANTICS:
+ * In a CEL expression of the statechart, a call name(a₁, …, aₙ) with n
+ * the number of params stands for body with each param pᵢ replaced by
+ * the expression aᵢ. The replacement is on syntax trees, before type
+ * checking. A variable bound by a comprehension in body cannot capture
+ * a free variable of an argument.
+ *
+ * WELL-FORMEDNESS CONSTRAINTS:
+ * 1. name is unique among definitions and is not a CEL function or
+ *    macro, such as size or has
+ * 2. params are distinct, and neither name nor a param is context or
+ *    event
+ * 3. body is CEL
+ * 4. definitions do not call themselves, directly or through others, so
+ *    expansion terminates and expressions keep CEL's termination
+ *    guarantee
+ */
+message Definition {
+  string          name   = 1;  // Function name
+  repeated string params = 2;  // Parameter names
+  Expression      body   = 3;  // CEL expression over params, context and event
+}
+
+/**
  * ExpressionType classifies expression syntax and evaluation semantics.
  *
  * FORMAL DEFINITION:
@@ -121,7 +148,10 @@ message Expression {
  * - RAW: No security guarantees (opaque)
  */
 enum ExpressionType {
-  EXPRESSION_TYPE_UNSPECIFIED = 0;  // Invalid: must specify type
+  // Unspecified: CEL if the expression has a source, so that
+  // {source: "x > 1"} is a CEL expression. An expression with neither
+  // type nor source is empty, and a guard or action body must not be.
+  EXPRESSION_TYPE_UNSPECIFIED = 0;
 
   // RAW: Opaque expression with tool-specific syntax.
   //

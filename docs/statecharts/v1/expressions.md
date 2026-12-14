@@ -48,7 +48,7 @@ optional optimizations for:
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| type |[ExpressionType](#statecharts-v1-ExpressionType)| Expression type: τ ∈ {RAW, CEL, STARLARK} Determines parsing and evaluation semantics   |
+| type |[ExpressionType](#statecharts-v1-ExpressionType)| Expression type: τ ∈ {RAW, CEL, STARLARK} Determines parsing and evaluation semantics. Unspecified with a non-empty source means CEL.   |
 | source |string| Source string: src ∈ String (required) Human-readable expression in the syntax specified by type.
 
 Examples by type: CEL: "damage > 100 && in_state('vulnerable')" STARLARK: "def on_enter(ctx): ctx.set('x', 1)" RAW: "(*((g_ram + 246))) & 128"   |
@@ -61,6 +61,48 @@ SEMANTIC GUARANTEE: If checked ≠ ⊥, the expression has passed static type ch
 | metadata |Struct| Expression metadata: provenance and context information Used for debugging, auditing, and tool interoperability.
 
 Common keys: "original_file": source file where expression was extracted "original_line": line number in source file "extracted_by": tool that created this expression   |
+
+
+
+
+ <!-- end nested messages -->
+
+ <!-- end nested enums -->
+
+
+
+
+<a name="statecharts-v1-Definition"></a>
+
+### Definition
+
+Definition names a CEL expression for reuse.
+
+SEMANTICS:
+In a CEL expression of the statechart, a call name(a₁, …, aₙ) with n
+the number of params stands for body with each param pᵢ replaced by
+the expression aᵢ. The replacement is on syntax trees, before type
+checking. A variable bound by a comprehension in body cannot capture
+a free variable of an argument.
+
+WELL-FORMEDNESS CONSTRAINTS:
+1. name is unique among definitions and is not a CEL function or
+   macro, such as size or has
+2. params are distinct, and neither name nor a param is context or
+   event
+3. body is CEL
+4. definitions do not call themselves, directly or through others, so
+   expansion terminates and expressions keep CEL's termination
+   guarantee
+
+
+
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| name |string|  Function name  |
+| params[] |string|  Parameter names  |
+| body |[Expression](#statecharts-v1-Expression)|  CEL expression over params, context and event  |
 
 
 
@@ -150,7 +192,7 @@ SECURITY PROPERTIES [CEL Spec, Section 1]:
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |
-| EXPRESSION_TYPE_UNSPECIFIED | 0 |  Invalid: must specify type  |
+| EXPRESSION_TYPE_UNSPECIFIED | 0 | Unspecified: CEL if the expression has a source, so that {source: "x > 1"} is a CEL expression. An expression with neither type nor source is empty, and a guard or action body must not be.   |
 | EXPRESSION_TYPE_RAW | 1 | RAW: Opaque expression with tool-specific syntax.
 
 SEMANTICS: RAW expressions cannot be evaluated by the statechart runtime. They serve as documentation and provenance preservation.
@@ -178,3 +220,4 @@ EXAMPLE: def on_enter(ctx): for i in range(3): ctx.emit("TICK", {"n": i})   |
 
 <!-- begin file-level extensions -->
  <!-- end file-level extensions -->
+

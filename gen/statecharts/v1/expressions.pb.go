@@ -42,7 +42,10 @@ const (
 type ExpressionType int32
 
 const (
-	ExpressionType_EXPRESSION_TYPE_UNSPECIFIED ExpressionType = 0 // Invalid: must specify type
+	// Unspecified: CEL if the expression has a source, so that
+	// {source: "x > 1"} is a CEL expression. An expression with neither
+	// type nor source is empty, and a guard or action body must not be.
+	ExpressionType_EXPRESSION_TYPE_UNSPECIFIED ExpressionType = 0
 	// RAW: Opaque expression with tool-specific syntax.
 	//
 	// SEMANTICS:
@@ -175,7 +178,8 @@ func (ExpressionType) EnumDescriptor() ([]byte, []int) {
 type Expression struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Expression type: τ ∈ {RAW, CEL, STARLARK}
-	// Determines parsing and evaluation semantics
+	// Determines parsing and evaluation semantics.
+	// Unspecified with a non-empty source means CEL.
 	Type ExpressionType `protobuf:"varint,1,opt,name=type,proto3,enum=statecharts.v1.ExpressionType" json:"type,omitempty"`
 	// Source string: src ∈ String (required)
 	// Human-readable expression in the syntax specified by type.
@@ -280,6 +284,85 @@ func (x *Expression) GetMetadata() *structpb.Struct {
 }
 
 // *
+// Definition names a CEL expression for reuse.
+//
+// SEMANTICS:
+// In a CEL expression of the statechart, a call name(a₁, …, aₙ) with n
+// the number of params stands for body with each param pᵢ replaced by
+// the expression aᵢ. The replacement is on syntax trees, before type
+// checking. A variable bound by a comprehension in body cannot capture
+// a free variable of an argument.
+//
+// WELL-FORMEDNESS CONSTRAINTS:
+//  1. name is unique among definitions and is not a CEL function or
+//     macro, such as size or has
+//  2. params are distinct, and neither name nor a param is context or
+//     event
+//  3. body is CEL
+//  4. definitions do not call themselves, directly or through others, so
+//     expansion terminates and expressions keep CEL's termination
+//     guarantee
+type Definition struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`     // Function name
+	Params        []string               `protobuf:"bytes,2,rep,name=params,proto3" json:"params,omitempty"` // Parameter names
+	Body          *Expression            `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`     // CEL expression over params, context and event
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Definition) Reset() {
+	*x = Definition{}
+	mi := &file_statecharts_v1_expressions_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Definition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Definition) ProtoMessage() {}
+
+func (x *Definition) ProtoReflect() protoreflect.Message {
+	mi := &file_statecharts_v1_expressions_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Definition.ProtoReflect.Descriptor instead.
+func (*Definition) Descriptor() ([]byte, []int) {
+	return file_statecharts_v1_expressions_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Definition) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Definition) GetParams() []string {
+	if x != nil {
+		return x.Params
+	}
+	return nil
+}
+
+func (x *Definition) GetBody() *Expression {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+// *
 // ExpressionSecurityConfig constrains expression evaluation for safety.
 //
 // FORMAL DEFINITION:
@@ -340,7 +423,7 @@ type ExpressionSecurityConfig struct {
 
 func (x *ExpressionSecurityConfig) Reset() {
 	*x = ExpressionSecurityConfig{}
-	mi := &file_statecharts_v1_expressions_proto_msgTypes[1]
+	mi := &file_statecharts_v1_expressions_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -352,7 +435,7 @@ func (x *ExpressionSecurityConfig) String() string {
 func (*ExpressionSecurityConfig) ProtoMessage() {}
 
 func (x *ExpressionSecurityConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_expressions_proto_msgTypes[1]
+	mi := &file_statecharts_v1_expressions_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -365,7 +448,7 @@ func (x *ExpressionSecurityConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExpressionSecurityConfig.ProtoReflect.Descriptor instead.
 func (*ExpressionSecurityConfig) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_expressions_proto_rawDescGZIP(), []int{1}
+	return file_statecharts_v1_expressions_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ExpressionSecurityConfig) GetMaxDepth() int32 {
@@ -429,7 +512,12 @@ const file_statecharts_v1_expressions_proto_rawDesc = "" +
 	"\acel_ast\x18\x03 \x01(\fR\x06celAst\x12\x1f\n" +
 	"\vcel_checked\x18\x04 \x01(\fR\n" +
 	"celChecked\x123\n" +
-	"\bmetadata\x18\x05 \x01(\v2\x17.google.protobuf.StructR\bmetadata\"\xbe\x02\n" +
+	"\bmetadata\x18\x05 \x01(\v2\x17.google.protobuf.StructR\bmetadata\"h\n" +
+	"\n" +
+	"Definition\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06params\x18\x02 \x03(\tR\x06params\x12.\n" +
+	"\x04body\x18\x03 \x01(\v2\x1a.statecharts.v1.ExpressionR\x04body\"\xbe\x02\n" +
 	"\x18ExpressionSecurityConfig\x12\x1b\n" +
 	"\tmax_depth\x18\x01 \x01(\x05R\bmaxDepth\x12(\n" +
 	"\x10max_execution_ms\x18\x02 \x01(\x03R\x0emaxExecutionMs\x12(\n" +
@@ -458,21 +546,23 @@ func file_statecharts_v1_expressions_proto_rawDescGZIP() []byte {
 }
 
 var file_statecharts_v1_expressions_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_statecharts_v1_expressions_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_statecharts_v1_expressions_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_statecharts_v1_expressions_proto_goTypes = []any{
 	(ExpressionType)(0),              // 0: statecharts.v1.ExpressionType
 	(*Expression)(nil),               // 1: statecharts.v1.Expression
-	(*ExpressionSecurityConfig)(nil), // 2: statecharts.v1.ExpressionSecurityConfig
-	(*structpb.Struct)(nil),          // 3: google.protobuf.Struct
+	(*Definition)(nil),               // 2: statecharts.v1.Definition
+	(*ExpressionSecurityConfig)(nil), // 3: statecharts.v1.ExpressionSecurityConfig
+	(*structpb.Struct)(nil),          // 4: google.protobuf.Struct
 }
 var file_statecharts_v1_expressions_proto_depIdxs = []int32{
 	0, // 0: statecharts.v1.Expression.type:type_name -> statecharts.v1.ExpressionType
-	3, // 1: statecharts.v1.Expression.metadata:type_name -> google.protobuf.Struct
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	4, // 1: statecharts.v1.Expression.metadata:type_name -> google.protobuf.Struct
+	1, // 2: statecharts.v1.Definition.body:type_name -> statecharts.v1.Expression
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_statecharts_v1_expressions_proto_init() }
@@ -486,7 +576,7 @@ func file_statecharts_v1_expressions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_statecharts_v1_expressions_proto_rawDesc), len(file_statecharts_v1_expressions_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

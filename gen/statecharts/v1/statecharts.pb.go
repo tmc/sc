@@ -23,6 +23,68 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// VariableType is the type of a declared context variable.
+type VariableType int32
+
+const (
+	VariableType_VARIABLE_TYPE_UNSPECIFIED VariableType = 0
+	VariableType_VARIABLE_TYPE_INT         VariableType = 1 // int64, stored as a decimal string
+	VariableType_VARIABLE_TYPE_DOUBLE      VariableType = 2 // double
+	VariableType_VARIABLE_TYPE_STRING      VariableType = 3 // string
+	VariableType_VARIABLE_TYPE_BOOL        VariableType = 4 // bool
+	VariableType_VARIABLE_TYPE_LIST        VariableType = 5 // list of dynamically typed values
+	VariableType_VARIABLE_TYPE_MAP         VariableType = 6 // map from strings to dynamically typed values
+)
+
+// Enum value maps for VariableType.
+var (
+	VariableType_name = map[int32]string{
+		0: "VARIABLE_TYPE_UNSPECIFIED",
+		1: "VARIABLE_TYPE_INT",
+		2: "VARIABLE_TYPE_DOUBLE",
+		3: "VARIABLE_TYPE_STRING",
+		4: "VARIABLE_TYPE_BOOL",
+		5: "VARIABLE_TYPE_LIST",
+		6: "VARIABLE_TYPE_MAP",
+	}
+	VariableType_value = map[string]int32{
+		"VARIABLE_TYPE_UNSPECIFIED": 0,
+		"VARIABLE_TYPE_INT":         1,
+		"VARIABLE_TYPE_DOUBLE":      2,
+		"VARIABLE_TYPE_STRING":      3,
+		"VARIABLE_TYPE_BOOL":        4,
+		"VARIABLE_TYPE_LIST":        5,
+		"VARIABLE_TYPE_MAP":         6,
+	}
+)
+
+func (x VariableType) Enum() *VariableType {
+	p := new(VariableType)
+	*p = x
+	return p
+}
+
+func (x VariableType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (VariableType) Descriptor() protoreflect.EnumDescriptor {
+	return file_statecharts_v1_statecharts_proto_enumTypes[0].Descriptor()
+}
+
+func (VariableType) Type() protoreflect.EnumType {
+	return &file_statecharts_v1_statecharts_proto_enumTypes[0]
+}
+
+func (x VariableType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use VariableType.Descriptor instead.
+func (VariableType) EnumDescriptor() ([]byte, []int) {
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{0}
+}
+
 // *
 // StateType describes the fundamental classification of states in Harel's statechart formalism.
 //
@@ -86,11 +148,11 @@ func (x StateType) String() string {
 }
 
 func (StateType) Descriptor() protoreflect.EnumDescriptor {
-	return file_statecharts_v1_statecharts_proto_enumTypes[0].Descriptor()
+	return file_statecharts_v1_statecharts_proto_enumTypes[1].Descriptor()
 }
 
 func (StateType) Type() protoreflect.EnumType {
-	return &file_statecharts_v1_statecharts_proto_enumTypes[0]
+	return &file_statecharts_v1_statecharts_proto_enumTypes[1]
 }
 
 func (x StateType) Number() protoreflect.EnumNumber {
@@ -99,7 +161,7 @@ func (x StateType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StateType.Descriptor instead.
 func (StateType) EnumDescriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{0}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{1}
 }
 
 // *
@@ -147,11 +209,11 @@ func (x HistoryType) String() string {
 }
 
 func (HistoryType) Descriptor() protoreflect.EnumDescriptor {
-	return file_statecharts_v1_statecharts_proto_enumTypes[1].Descriptor()
+	return file_statecharts_v1_statecharts_proto_enumTypes[2].Descriptor()
 }
 
 func (HistoryType) Type() protoreflect.EnumType {
-	return &file_statecharts_v1_statecharts_proto_enumTypes[1]
+	return &file_statecharts_v1_statecharts_proto_enumTypes[2]
 }
 
 func (x HistoryType) Number() protoreflect.EnumNumber {
@@ -160,7 +222,7 @@ func (x HistoryType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HistoryType.Descriptor instead.
 func (HistoryType) EnumDescriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{1}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{2}
 }
 
 // *
@@ -202,11 +264,11 @@ func (x MachineState) String() string {
 }
 
 func (MachineState) Descriptor() protoreflect.EnumDescriptor {
-	return file_statecharts_v1_statecharts_proto_enumTypes[2].Descriptor()
+	return file_statecharts_v1_statecharts_proto_enumTypes[3].Descriptor()
 }
 
 func (MachineState) Type() protoreflect.EnumType {
-	return &file_statecharts_v1_statecharts_proto_enumTypes[2]
+	return &file_statecharts_v1_statecharts_proto_enumTypes[3]
 }
 
 func (x MachineState) Number() protoreflect.EnumNumber {
@@ -215,7 +277,7 @@ func (x MachineState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MachineState.Descriptor instead.
 func (MachineState) EnumDescriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{2}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{3}
 }
 
 // *
@@ -242,9 +304,18 @@ type Statechart struct {
 	Transitions []*Transition          `protobuf:"bytes,2,rep,name=transitions,proto3" json:"transitions,omitempty"`              // Transition relation δ ⊆ S×E×G×A×S
 	Events      []*Event               `protobuf:"bytes,3,rep,name=events,proto3" json:"events,omitempty"`                        // Event alphabet E (superset allowed)
 	// Global context and metadata
-	Variables     *structpb.Struct `protobuf:"bytes,4,opt,name=variables,proto3" json:"variables,omitempty"`     // Global context Γ: Var → Val
-	Name          string           `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`               // Human-readable identifier
-	Description   string           `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"` // Natural language specification
+	Variables   *structpb.Struct `protobuf:"bytes,4,opt,name=variables,proto3" json:"variables,omitempty"`     // Initial context Γ₀: Var → Val, which a machine starts with
+	Name        string           `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`               // Human-readable identifier
+	Description string           `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"` // Natural language specification
+	// Types of context variables. A variable without a declaration is
+	// dynamically typed, and a number in it is a double.
+	Declarations []*VariableDeclaration `protobuf:"bytes,7,rep,name=declarations,proto3" json:"declarations,omitempty"`
+	// Named CEL expressions that every CEL expression of the statechart
+	// may call.
+	Definitions []*Definition `protobuf:"bytes,8,rep,name=definitions,proto3" json:"definitions,omitempty"`
+	// Named functions of the configuration and context, which tests
+	// compare with the system the statechart models.
+	Observations  []*Observation `protobuf:"bytes,9,rep,name=observations,proto3" json:"observations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -321,6 +392,158 @@ func (x *Statechart) GetDescription() string {
 	return ""
 }
 
+func (x *Statechart) GetDeclarations() []*VariableDeclaration {
+	if x != nil {
+		return x.Declarations
+	}
+	return nil
+}
+
+func (x *Statechart) GetDefinitions() []*Definition {
+	if x != nil {
+		return x.Definitions
+	}
+	return nil
+}
+
+func (x *Statechart) GetObservations() []*Observation {
+	if x != nil {
+		return x.Observations
+	}
+	return nil
+}
+
+// *
+// Observation names a function of a machine's state: obs: σ × Γ → Val.
+//
+// SEMANTICS:
+// expression is CEL over context (Γ) and the predicate in_state(s),
+// which holds when state s is active (s ∈ σ). Only observations may
+// use in_state. An observation reads the configuration and context
+// between macrosteps without changing either.
+//
+// WELL-FORMEDNESS CONSTRAINTS:
+// 1. name is non-empty and unique among the statechart's observations
+// 2. expression is CEL
+type Observation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`             // Observation name
+	Expression    *Expression            `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"` // CEL over context and in_state
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Observation) Reset() {
+	*x = Observation{}
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Observation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Observation) ProtoMessage() {}
+
+func (x *Observation) ProtoReflect() protoreflect.Message {
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Observation.ProtoReflect.Descriptor instead.
+func (*Observation) Descriptor() ([]byte, []int) {
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Observation) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Observation) GetExpression() *Expression {
+	if x != nil {
+		return x.Expression
+	}
+	return nil
+}
+
+// *
+// VariableDeclaration gives a context variable Γ(name) a type, which
+// expressions see it as and every assignment to it must have.
+//
+// NUMERIC SEMANTICS:
+// The context is a google.protobuf.Struct, whose numbers are doubles.
+//   - An INT variable is an int64 in expressions. It is stored as a
+//     decimal string, as the proto3 JSON mapping stores int64, and read
+//     from a decimal string or from a number that is an integer with
+//     |n| ≤ 2⁵³−1.
+//   - A DOUBLE variable, and every number in an undeclared variable, an
+//     event's parameters, or a LIST or MAP, is a double.
+//   - An integer assigned where a double is stored, as in an undeclared
+//     variable or inside a LIST or MAP, must have |n| ≤ 2⁵³−1, so that no
+//     integer is rounded. A larger value is an error.
+type VariableDeclaration struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`                                   // Variable name: a key of Γ
+	Type          VariableType           `protobuf:"varint,2,opt,name=type,proto3,enum=statecharts.v1.VariableType" json:"type,omitempty"` // Its type; must not be unspecified
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VariableDeclaration) Reset() {
+	*x = VariableDeclaration{}
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VariableDeclaration) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VariableDeclaration) ProtoMessage() {}
+
+func (x *VariableDeclaration) ProtoReflect() protoreflect.Message {
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VariableDeclaration.ProtoReflect.Descriptor instead.
+func (*VariableDeclaration) Descriptor() ([]byte, []int) {
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *VariableDeclaration) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *VariableDeclaration) GetType() VariableType {
+	if x != nil {
+		return x.Type
+	}
+	return VariableType_VARIABLE_TYPE_UNSPECIFIED
+}
+
 // *
 // State represents a node in the statechart hierarchy.
 //
@@ -366,7 +589,7 @@ type State struct {
 
 func (x *State) Reset() {
 	*x = State{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[1]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -378,7 +601,7 @@ func (x *State) String() string {
 func (*State) ProtoMessage() {}
 
 func (x *State) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[1]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,7 +614,7 @@ func (x *State) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use State.ProtoReflect.Descriptor instead.
 func (*State) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{1}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *State) GetLabel() string {
@@ -519,7 +742,7 @@ type Transition struct {
 
 func (x *Transition) Reset() {
 	*x = Transition{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[2]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -531,7 +754,7 @@ func (x *Transition) String() string {
 func (*Transition) ProtoMessage() {}
 
 func (x *Transition) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[2]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -544,7 +767,7 @@ func (x *Transition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Transition.ProtoReflect.Descriptor instead.
 func (*Transition) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{2}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Transition) GetLabel() string {
@@ -630,7 +853,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[3]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -642,7 +865,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[3]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -655,7 +878,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{3}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Event) GetLabel() string {
@@ -704,7 +927,7 @@ type Guard struct {
 
 func (x *Guard) Reset() {
 	*x = Guard{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[4]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -716,7 +939,7 @@ func (x *Guard) String() string {
 func (*Guard) ProtoMessage() {}
 
 func (x *Guard) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[4]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -729,7 +952,7 @@ func (x *Guard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Guard.ProtoReflect.Descriptor instead.
 func (*Guard) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{4}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{6}
 }
 
 // Deprecated: Marked as deprecated in statecharts/v1/statecharts.proto.
@@ -781,9 +1004,11 @@ type Action struct {
 	//
 	// where Γ is the current context and Γ' is the updated context.
 	//
-	// For CEL expressions, actions typically use assignment syntax:
+	// A CEL body is an assignment: it evaluates, over context and event as
+	// a guard does, to a map whose entries are set in the context. All
+	// entries see the context as it was before the action:
 	//
-	//	"context.health = context.health - damage"
+	//	"{'active': context.target, 'previous': context.active}"
 	//
 	// For Starlark expressions, actions can include control flow:
 	//
@@ -795,7 +1020,7 @@ type Action struct {
 
 func (x *Action) Reset() {
 	*x = Action{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[5]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -807,7 +1032,7 @@ func (x *Action) String() string {
 func (*Action) ProtoMessage() {}
 
 func (x *Action) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[5]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -820,7 +1045,7 @@ func (x *Action) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Action.ProtoReflect.Descriptor instead.
 func (*Action) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{5}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Action) GetLabel() string {
@@ -874,7 +1099,7 @@ type StateRef struct {
 
 func (x *StateRef) Reset() {
 	*x = StateRef{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[6]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -886,7 +1111,7 @@ func (x *StateRef) String() string {
 func (*StateRef) ProtoMessage() {}
 
 func (x *StateRef) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[6]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -899,7 +1124,7 @@ func (x *StateRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StateRef.ProtoReflect.Descriptor instead.
 func (*StateRef) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{6}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StateRef) GetLabel() string {
@@ -941,7 +1166,7 @@ type Configuration struct {
 
 func (x *Configuration) Reset() {
 	*x = Configuration{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[7]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -953,7 +1178,7 @@ func (x *Configuration) String() string {
 func (*Configuration) ProtoMessage() {}
 
 func (x *Configuration) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[7]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -966,7 +1191,7 @@ func (x *Configuration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Configuration.ProtoReflect.Descriptor instead.
 func (*Configuration) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{7}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Configuration) GetStates() []*StateRef {
@@ -1009,7 +1234,7 @@ type Machine struct {
 
 func (x *Machine) Reset() {
 	*x = Machine{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[8]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1021,7 +1246,7 @@ func (x *Machine) String() string {
 func (*Machine) ProtoMessage() {}
 
 func (x *Machine) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[8]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1034,7 +1259,7 @@ func (x *Machine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Machine.ProtoReflect.Descriptor instead.
 func (*Machine) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{8}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Machine) GetId() string {
@@ -1109,7 +1334,7 @@ type Step struct {
 
 func (x *Step) Reset() {
 	*x = Step{}
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[9]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1121,7 +1346,7 @@ func (x *Step) String() string {
 func (*Step) ProtoMessage() {}
 
 func (x *Step) ProtoReflect() protoreflect.Message {
-	mi := &file_statecharts_v1_statecharts_proto_msgTypes[9]
+	mi := &file_statecharts_v1_statecharts_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1134,7 +1359,7 @@ func (x *Step) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Step.ProtoReflect.Descriptor instead.
 func (*Step) Descriptor() ([]byte, []int) {
-	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{9}
+	return file_statecharts_v1_statecharts_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Step) GetEvents() []*Event {
@@ -1197,7 +1422,7 @@ var File_statecharts_v1_statecharts_proto protoreflect.FileDescriptor
 
 const file_statecharts_v1_statecharts_proto_rawDesc = "" +
 	"\n" +
-	" statecharts/v1/statecharts.proto\x12\x0estatecharts.v1\x1a\x19google/protobuf/any.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a statecharts/v1/expressions.proto\"\x9c\x02\n" +
+	" statecharts/v1/statecharts.proto\x12\x0estatecharts.v1\x1a\x19google/protobuf/any.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a statecharts/v1/expressions.proto\"\xe4\x03\n" +
 	"\n" +
 	"Statechart\x124\n" +
 	"\n" +
@@ -1206,7 +1431,18 @@ const file_statecharts_v1_statecharts_proto_rawDesc = "" +
 	"\x06events\x18\x03 \x03(\v2\x15.statecharts.v1.EventR\x06events\x125\n" +
 	"\tvariables\x18\x04 \x01(\v2\x17.google.protobuf.StructR\tvariables\x12\x12\n" +
 	"\x04name\x18\x05 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x06 \x01(\tR\vdescription\"\xfb\x03\n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\x12G\n" +
+	"\fdeclarations\x18\a \x03(\v2#.statecharts.v1.VariableDeclarationR\fdeclarations\x12<\n" +
+	"\vdefinitions\x18\b \x03(\v2\x1a.statecharts.v1.DefinitionR\vdefinitions\x12?\n" +
+	"\fobservations\x18\t \x03(\v2\x1b.statecharts.v1.ObservationR\fobservations\"]\n" +
+	"\vObservation\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12:\n" +
+	"\n" +
+	"expression\x18\x02 \x01(\v2\x1a.statecharts.v1.ExpressionR\n" +
+	"expression\"[\n" +
+	"\x13VariableDeclaration\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
+	"\x04type\x18\x02 \x01(\x0e2\x1c.statecharts.v1.VariableTypeR\x04type\"\xfb\x03\n" +
 	"\x05State\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12-\n" +
 	"\x04type\x18\x02 \x01(\x0e2\x19.statecharts.v1.StateTypeR\x04type\x121\n" +
@@ -1283,7 +1519,15 @@ const file_statecharts_v1_statecharts_proto_rawDesc = "" +
 	"\acontext\x18\x05 \x01(\v2\x17.google.protobuf.StructR\acontext\x12%\n" +
 	"\x0estates_entered\x18\x06 \x03(\tR\rstatesEntered\x12#\n" +
 	"\rstates_exited\x18\a \x03(\tR\fstatesExited\x12A\n" +
-	"\x10actions_executed\x18\b \x03(\v2\x16.statecharts.v1.ActionR\x0factionsExecuted*\xb3\x01\n" +
+	"\x10actions_executed\x18\b \x03(\v2\x16.statecharts.v1.ActionR\x0factionsExecuted*\xbf\x01\n" +
+	"\fVariableType\x12\x1d\n" +
+	"\x19VARIABLE_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11VARIABLE_TYPE_INT\x10\x01\x12\x18\n" +
+	"\x14VARIABLE_TYPE_DOUBLE\x10\x02\x12\x18\n" +
+	"\x14VARIABLE_TYPE_STRING\x10\x03\x12\x16\n" +
+	"\x12VARIABLE_TYPE_BOOL\x10\x04\x12\x16\n" +
+	"\x12VARIABLE_TYPE_LIST\x10\x05\x12\x15\n" +
+	"\x11VARIABLE_TYPE_MAP\x10\x06*\xb3\x01\n" +
 	"\tStateType\x12\x1a\n" +
 	"\x16STATE_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10STATE_TYPE_BASIC\x10\x01\x12\x11\n" +
@@ -1314,66 +1558,75 @@ func file_statecharts_v1_statecharts_proto_rawDescGZIP() []byte {
 	return file_statecharts_v1_statecharts_proto_rawDescData
 }
 
-var file_statecharts_v1_statecharts_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_statecharts_v1_statecharts_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_statecharts_v1_statecharts_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_statecharts_v1_statecharts_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_statecharts_v1_statecharts_proto_goTypes = []any{
-	(StateType)(0),          // 0: statecharts.v1.StateType
-	(HistoryType)(0),        // 1: statecharts.v1.HistoryType
-	(MachineState)(0),       // 2: statecharts.v1.MachineState
-	(*Statechart)(nil),      // 3: statecharts.v1.Statechart
-	(*State)(nil),           // 4: statecharts.v1.State
-	(*Transition)(nil),      // 5: statecharts.v1.Transition
-	(*Event)(nil),           // 6: statecharts.v1.Event
-	(*Guard)(nil),           // 7: statecharts.v1.Guard
-	(*Action)(nil),          // 8: statecharts.v1.Action
-	(*StateRef)(nil),        // 9: statecharts.v1.StateRef
-	(*Configuration)(nil),   // 10: statecharts.v1.Configuration
-	(*Machine)(nil),         // 11: statecharts.v1.Machine
-	(*Step)(nil),            // 12: statecharts.v1.Step
-	nil,                     // 13: statecharts.v1.Configuration.HistoryEntry
-	(*structpb.Struct)(nil), // 14: google.protobuf.Struct
-	(*anypb.Any)(nil),       // 15: google.protobuf.Any
-	(*Expression)(nil),      // 16: statecharts.v1.Expression
+	(VariableType)(0),           // 0: statecharts.v1.VariableType
+	(StateType)(0),              // 1: statecharts.v1.StateType
+	(HistoryType)(0),            // 2: statecharts.v1.HistoryType
+	(MachineState)(0),           // 3: statecharts.v1.MachineState
+	(*Statechart)(nil),          // 4: statecharts.v1.Statechart
+	(*Observation)(nil),         // 5: statecharts.v1.Observation
+	(*VariableDeclaration)(nil), // 6: statecharts.v1.VariableDeclaration
+	(*State)(nil),               // 7: statecharts.v1.State
+	(*Transition)(nil),          // 8: statecharts.v1.Transition
+	(*Event)(nil),               // 9: statecharts.v1.Event
+	(*Guard)(nil),               // 10: statecharts.v1.Guard
+	(*Action)(nil),              // 11: statecharts.v1.Action
+	(*StateRef)(nil),            // 12: statecharts.v1.StateRef
+	(*Configuration)(nil),       // 13: statecharts.v1.Configuration
+	(*Machine)(nil),             // 14: statecharts.v1.Machine
+	(*Step)(nil),                // 15: statecharts.v1.Step
+	nil,                         // 16: statecharts.v1.Configuration.HistoryEntry
+	(*structpb.Struct)(nil),     // 17: google.protobuf.Struct
+	(*Definition)(nil),          // 18: statecharts.v1.Definition
+	(*Expression)(nil),          // 19: statecharts.v1.Expression
+	(*anypb.Any)(nil),           // 20: google.protobuf.Any
 }
 var file_statecharts_v1_statecharts_proto_depIdxs = []int32{
-	4,  // 0: statecharts.v1.Statechart.root_state:type_name -> statecharts.v1.State
-	5,  // 1: statecharts.v1.Statechart.transitions:type_name -> statecharts.v1.Transition
-	6,  // 2: statecharts.v1.Statechart.events:type_name -> statecharts.v1.Event
-	14, // 3: statecharts.v1.Statechart.variables:type_name -> google.protobuf.Struct
-	0,  // 4: statecharts.v1.State.type:type_name -> statecharts.v1.StateType
-	4,  // 5: statecharts.v1.State.children:type_name -> statecharts.v1.State
-	8,  // 6: statecharts.v1.State.entry_actions:type_name -> statecharts.v1.Action
-	8,  // 7: statecharts.v1.State.exit_actions:type_name -> statecharts.v1.Action
-	1,  // 8: statecharts.v1.State.history_type:type_name -> statecharts.v1.HistoryType
-	14, // 9: statecharts.v1.State.metadata:type_name -> google.protobuf.Struct
-	15, // 10: statecharts.v1.State.extensions:type_name -> google.protobuf.Any
-	7,  // 11: statecharts.v1.Transition.guard:type_name -> statecharts.v1.Guard
-	8,  // 12: statecharts.v1.Transition.actions:type_name -> statecharts.v1.Action
-	14, // 13: statecharts.v1.Transition.metadata:type_name -> google.protobuf.Struct
-	15, // 14: statecharts.v1.Transition.extensions:type_name -> google.protobuf.Any
-	14, // 15: statecharts.v1.Event.parameters:type_name -> google.protobuf.Struct
-	16, // 16: statecharts.v1.Guard.condition:type_name -> statecharts.v1.Expression
-	14, // 17: statecharts.v1.Action.parameters:type_name -> google.protobuf.Struct
-	16, // 18: statecharts.v1.Action.body:type_name -> statecharts.v1.Expression
-	9,  // 19: statecharts.v1.Configuration.states:type_name -> statecharts.v1.StateRef
-	13, // 20: statecharts.v1.Configuration.history:type_name -> statecharts.v1.Configuration.HistoryEntry
-	2,  // 21: statecharts.v1.Machine.state:type_name -> statecharts.v1.MachineState
-	14, // 22: statecharts.v1.Machine.context:type_name -> google.protobuf.Struct
-	3,  // 23: statecharts.v1.Machine.statechart:type_name -> statecharts.v1.Statechart
-	10, // 24: statecharts.v1.Machine.configuration:type_name -> statecharts.v1.Configuration
-	12, // 25: statecharts.v1.Machine.step_history:type_name -> statecharts.v1.Step
-	6,  // 26: statecharts.v1.Step.events:type_name -> statecharts.v1.Event
-	5,  // 27: statecharts.v1.Step.transitions:type_name -> statecharts.v1.Transition
-	10, // 28: statecharts.v1.Step.starting_configuration:type_name -> statecharts.v1.Configuration
-	10, // 29: statecharts.v1.Step.resulting_configuration:type_name -> statecharts.v1.Configuration
-	14, // 30: statecharts.v1.Step.context:type_name -> google.protobuf.Struct
-	8,  // 31: statecharts.v1.Step.actions_executed:type_name -> statecharts.v1.Action
-	10, // 32: statecharts.v1.Configuration.HistoryEntry.value:type_name -> statecharts.v1.Configuration
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	7,  // 0: statecharts.v1.Statechart.root_state:type_name -> statecharts.v1.State
+	8,  // 1: statecharts.v1.Statechart.transitions:type_name -> statecharts.v1.Transition
+	9,  // 2: statecharts.v1.Statechart.events:type_name -> statecharts.v1.Event
+	17, // 3: statecharts.v1.Statechart.variables:type_name -> google.protobuf.Struct
+	6,  // 4: statecharts.v1.Statechart.declarations:type_name -> statecharts.v1.VariableDeclaration
+	18, // 5: statecharts.v1.Statechart.definitions:type_name -> statecharts.v1.Definition
+	5,  // 6: statecharts.v1.Statechart.observations:type_name -> statecharts.v1.Observation
+	19, // 7: statecharts.v1.Observation.expression:type_name -> statecharts.v1.Expression
+	0,  // 8: statecharts.v1.VariableDeclaration.type:type_name -> statecharts.v1.VariableType
+	1,  // 9: statecharts.v1.State.type:type_name -> statecharts.v1.StateType
+	7,  // 10: statecharts.v1.State.children:type_name -> statecharts.v1.State
+	11, // 11: statecharts.v1.State.entry_actions:type_name -> statecharts.v1.Action
+	11, // 12: statecharts.v1.State.exit_actions:type_name -> statecharts.v1.Action
+	2,  // 13: statecharts.v1.State.history_type:type_name -> statecharts.v1.HistoryType
+	17, // 14: statecharts.v1.State.metadata:type_name -> google.protobuf.Struct
+	20, // 15: statecharts.v1.State.extensions:type_name -> google.protobuf.Any
+	10, // 16: statecharts.v1.Transition.guard:type_name -> statecharts.v1.Guard
+	11, // 17: statecharts.v1.Transition.actions:type_name -> statecharts.v1.Action
+	17, // 18: statecharts.v1.Transition.metadata:type_name -> google.protobuf.Struct
+	20, // 19: statecharts.v1.Transition.extensions:type_name -> google.protobuf.Any
+	17, // 20: statecharts.v1.Event.parameters:type_name -> google.protobuf.Struct
+	19, // 21: statecharts.v1.Guard.condition:type_name -> statecharts.v1.Expression
+	17, // 22: statecharts.v1.Action.parameters:type_name -> google.protobuf.Struct
+	19, // 23: statecharts.v1.Action.body:type_name -> statecharts.v1.Expression
+	12, // 24: statecharts.v1.Configuration.states:type_name -> statecharts.v1.StateRef
+	16, // 25: statecharts.v1.Configuration.history:type_name -> statecharts.v1.Configuration.HistoryEntry
+	3,  // 26: statecharts.v1.Machine.state:type_name -> statecharts.v1.MachineState
+	17, // 27: statecharts.v1.Machine.context:type_name -> google.protobuf.Struct
+	4,  // 28: statecharts.v1.Machine.statechart:type_name -> statecharts.v1.Statechart
+	13, // 29: statecharts.v1.Machine.configuration:type_name -> statecharts.v1.Configuration
+	15, // 30: statecharts.v1.Machine.step_history:type_name -> statecharts.v1.Step
+	9,  // 31: statecharts.v1.Step.events:type_name -> statecharts.v1.Event
+	8,  // 32: statecharts.v1.Step.transitions:type_name -> statecharts.v1.Transition
+	13, // 33: statecharts.v1.Step.starting_configuration:type_name -> statecharts.v1.Configuration
+	13, // 34: statecharts.v1.Step.resulting_configuration:type_name -> statecharts.v1.Configuration
+	17, // 35: statecharts.v1.Step.context:type_name -> google.protobuf.Struct
+	11, // 36: statecharts.v1.Step.actions_executed:type_name -> statecharts.v1.Action
+	13, // 37: statecharts.v1.Configuration.HistoryEntry.value:type_name -> statecharts.v1.Configuration
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_statecharts_v1_statecharts_proto_init() }
@@ -1387,8 +1640,8 @@ func file_statecharts_v1_statecharts_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_statecharts_v1_statecharts_proto_rawDesc), len(file_statecharts_v1_statecharts_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   11,
+			NumEnums:      4,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -41,9 +41,83 @@ SEMANTIC INVARIANTS:
 | root_state |[State](#statecharts-v1-State)|  Root node ∈ S, must be labeled "__root__"  |
 | transitions[] |[Transition](#statecharts-v1-Transition)|  Transition relation δ ⊆ S×E×G×A×S  |
 | events[] |[Event](#statecharts-v1-Event)|  Event alphabet E (superset allowed)  |
-| variables |Struct| Global context and metadata  Global context Γ: Var → Val  |
+| variables |Struct| Global context and metadata  Initial context Γ₀: Var → Val, which a machine starts with  |
 | name |string|  Human-readable identifier  |
 | description |string|  Natural language specification  |
+| declarations[] |[VariableDeclaration](#statecharts-v1-VariableDeclaration)| Types of context variables. A variable without a declaration is dynamically typed, and a number in it is a double.   |
+| definitions[] |[Definition](./expressions.md#statecharts-v1-Definition)| Named CEL expressions that every CEL expression of the statechart may call.   |
+| observations[] |[Observation](#statecharts-v1-Observation)| Named functions of the configuration and context, which tests compare with the system the statechart models.   |
+
+
+
+
+ <!-- end nested messages -->
+
+ <!-- end nested enums -->
+
+
+
+
+<a name="statecharts-v1-Observation"></a>
+
+### Observation
+
+Observation names a function of a machine's state: obs: σ × Γ → Val.
+
+SEMANTICS:
+expression is CEL over context (Γ) and the predicate in_state(s),
+which holds when state s is active (s ∈ σ). Only observations may
+use in_state. An observation reads the configuration and context
+between macrosteps without changing either.
+
+WELL-FORMEDNESS CONSTRAINTS:
+1. name is non-empty and unique among the statechart's observations
+2. expression is CEL
+
+
+
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| name |string|  Observation name  |
+| expression |[Expression](./expressions.md#statecharts-v1-Expression)|  CEL over context and in_state  |
+
+
+
+
+ <!-- end nested messages -->
+
+ <!-- end nested enums -->
+
+
+
+
+<a name="statecharts-v1-VariableDeclaration"></a>
+
+### VariableDeclaration
+
+VariableDeclaration gives a context variable Γ(name) a type, which
+expressions see it as and every assignment to it must have.
+
+NUMERIC SEMANTICS:
+The context is a google.protobuf.Struct, whose numbers are doubles.
+- An INT variable is an int64 in expressions. It is stored as a
+  decimal string, as the proto3 JSON mapping stores int64, and read
+  from a decimal string or from a number that is an integer with
+  |n| ≤ 2⁵³−1.
+- A DOUBLE variable, and every number in an undeclared variable, an
+  event's parameters, or a LIST or MAP, is a double.
+- An integer assigned where a double is stored, as in an undeclared
+  variable or inside a LIST or MAP, must have |n| ≤ 2⁵³−1, so that no
+  integer is rounded. A larger value is an error.
+
+
+
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| name |string|  Variable name: a key of Γ  |
+| type |[VariableType](#statecharts-v1-VariableType)|  Its type; must not be unspecified  |
 
 
 
@@ -259,7 +333,7 @@ The core formalism distinguishes actions by their execution context
 
 EXECUTION SEMANTICS: exec(body, Γ) → Γ' where Γ is the current context and Γ' is the updated context.
 
-For CEL expressions, actions typically use assignment syntax: "context.health = context.health - damage"
+A CEL body is an assignment: it evaluates, over context and event as a guard does, to a map whose entries are set in the context. All entries see the context as it was before the action: "{'active': context.target, 'previous': context.active}"
 
 For Starlark expressions, actions can include control flow: "def on_enter(ctx): ctx.emit('SOUND', {'name': 'beep'})"   |
 
@@ -446,6 +520,26 @@ Each step records:
  <!-- end messages -->
 
 <!-- begin file-level enums -->
+
+
+<a name="statecharts-v1-VariableType"></a>
+
+### VariableType
+VariableType is the type of a declared context variable.
+
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| VARIABLE_TYPE_UNSPECIFIED | 0 |   |
+| VARIABLE_TYPE_INT | 1 |  int64, stored as a decimal string  |
+| VARIABLE_TYPE_DOUBLE | 2 |  double  |
+| VARIABLE_TYPE_STRING | 3 |  string  |
+| VARIABLE_TYPE_BOOL | 4 |  bool  |
+| VARIABLE_TYPE_LIST | 5 |  list of dynamically typed values  |
+| VARIABLE_TYPE_MAP | 6 |  map from strings to dynamically typed values  |
+
+
 
 
 <a name="statecharts-v1-StateType"></a>

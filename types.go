@@ -86,6 +86,16 @@ const (
 	ExpressionTypeStarlark    = v1.ExpressionType_EXPRESSION_TYPE_STARLARK
 )
 
+// TypeOf returns the expression's declared type. An expression with a
+// source and no declared type defaults to CEL. An empty or nil expression
+// has type ExpressionTypeUnspecified.
+func TypeOf(e *Expression) ExpressionType {
+	if t := e.GetType(); t != ExpressionTypeUnspecified || e.GetSource() == "" {
+		return t
+	}
+	return ExpressionTypeCEL
+}
+
 // EventType, TransitionType, ActionType, and BroadcastSpec constants removed
 // These are modern extensions not present in core Harel formalism [H87, HN96, vdB94]
 
@@ -104,3 +114,25 @@ func BasicValidate(s *Statechart) error {
 	// Additional Harel constraints could be added here
 	return nil
 }
+
+// VariableDeclaration gives a context variable a type.
+type VariableDeclaration = v1.VariableDeclaration
+
+// VariableType is the type of a declared context variable.
+type VariableType = v1.VariableType
+
+const (
+	VariableTypeUnspecified = v1.VariableType_VARIABLE_TYPE_UNSPECIFIED
+	VariableTypeInt         = v1.VariableType_VARIABLE_TYPE_INT
+	VariableTypeDouble      = v1.VariableType_VARIABLE_TYPE_DOUBLE
+	VariableTypeString      = v1.VariableType_VARIABLE_TYPE_STRING
+	VariableTypeBool        = v1.VariableType_VARIABLE_TYPE_BOOL
+	VariableTypeList        = v1.VariableType_VARIABLE_TYPE_LIST
+	VariableTypeMap         = v1.VariableType_VARIABLE_TYPE_MAP
+)
+
+// Definition names a CEL expression for reuse.
+type Definition = v1.Definition
+
+// Observation names a function of a machine's configuration and context.
+type Observation = v1.Observation

@@ -67,9 +67,71 @@ message Statechart {
   repeated Event      events      = 3;  // Event alphabet E (superset allowed)
   
   // Global context and metadata
-  google.protobuf.Struct variables   = 4;  // Global context Γ: Var → Val
+  google.protobuf.Struct variables   = 4;  // Initial context Γ₀: Var → Val, which a machine starts with
   string              name         = 5;   // Human-readable identifier
   string              description  = 6;   // Natural language specification
+
+  // Types of context variables. A variable without a declaration is
+  // dynamically typed, and a number in it is a double.
+  repeated VariableDeclaration declarations = 7;
+
+  // Named CEL expressions that every CEL expression of the statechart
+  // may call.
+  repeated Definition definitions = 8;
+
+  // Named functions of the configuration and context, which tests
+  // compare with the system the statechart models.
+  repeated Observation observations = 9;
+}
+
+/**
+ * Observation names a function of a machine's state: obs: σ × Γ → Val.
+ *
+ * SEMANTICS:
+ * expression is CEL over context (Γ) and the predicate in_state(s),
+ * which holds when state s is active (s ∈ σ). Only observations may
+ * use in_state. An observation reads the configuration and context
+ * between macrosteps without changing either.
+ *
+ * WELL-FORMEDNESS CONSTRAINTS:
+ * 1. name is non-empty and unique among the statechart's observations
+ * 2. expression is CEL
+ */
+message Observation {
+  string     name       = 1;  // Observation name
+  Expression expression = 2;  // CEL over context and in_state
+}
+
+/**
+ * VariableDeclaration gives a context variable Γ(name) a type, which
+ * expressions see it as and every assignment to it must have.
+ *
+ * NUMERIC SEMANTICS:
+ * The context is a google.protobuf.Struct, whose numbers are doubles.
+ * - An INT variable is an int64 in expressions. It is stored as a
+ *   decimal string, as the proto3 JSON mapping stores int64, and read
+ *   from a decimal string or from a number that is an integer with
+ *   |n| ≤ 2⁵³−1.
+ * - A DOUBLE variable, and every number in an undeclared variable, an
+ *   event's parameters, or a LIST or MAP, is a double.
+ * - An integer assigned where a double is stored, as in an undeclared
+ *   variable or inside a LIST or MAP, must have |n| ≤ 2⁵³−1, so that no
+ *   integer is rounded. A larger value is an error.
+ */
+message VariableDeclaration {
+  string       name = 1;  // Variable name: a key of Γ
+  VariableType type = 2;  // Its type; must not be unspecified
+}
+
+// VariableType is the type of a declared context variable.
+enum VariableType {
+  VARIABLE_TYPE_UNSPECIFIED = 0;
+  VARIABLE_TYPE_INT         = 1;  // int64, stored as a decimal string
+  VARIABLE_TYPE_DOUBLE      = 2;  // double
+  VARIABLE_TYPE_STRING      = 3;  // string
+  VARIABLE_TYPE_BOOL        = 4;  // bool
+  VARIABLE_TYPE_LIST        = 5;  // list of dynamically typed values
+  VARIABLE_TYPE_MAP         = 6;  // map from strings to dynamically typed values
 }
 
 // ───────────────────────────── Enumerations ────────────────────────────────
@@ -306,8 +368,10 @@ message Action {
   //   exec(body, Γ) → Γ'
   // where Γ is the current context and Γ' is the updated context.
   //
-  // For CEL expressions, actions typically use assignment syntax:
-  //   "context.health = context.health - damage"
+  // A CEL body is an assignment: it evaluates, over context and event as
+  // a guard does, to a map whose entries are set in the context. All
+  // entries see the context as it was before the action:
+  //   "{'active': context.target, 'previous': context.active}"
   //
   // For Starlark expressions, actions can include control flow:
   //   "def on_enter(ctx): ctx.emit('SOUND', {'name': 'beep'})"
