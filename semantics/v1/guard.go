@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/google/cel-go/cel"
-	"github.com/google/cel-go/checker/decls"
+	"github.com/google/cel-go/ext"
 	"github.com/tmc/sc"
 	"go.starlark.net/starlark"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -34,7 +34,7 @@ type GuardExpression struct {
 type GuardEvaluator struct {
 	mu              sync.RWMutex
 	cache           map[string]*GuardExpression
-	celPrograms     map[string]cel.Program // by source; bounded by maxCache
+	celPrograms     map[programKey]cel.Program // bounded by maxCache
 	maxCache        int
 	customFunctions map[string]GuardFunction
 	metrics         *GuardMetrics
@@ -61,7 +61,7 @@ const maxComplexityScores = 1000
 func NewGuardEvaluator() *GuardEvaluator {
 	return &GuardEvaluator{
 		cache:           make(map[string]*GuardExpression),
-		celPrograms:     make(map[string]cel.Program),
+		celPrograms:     make(map[programKey]cel.Program),
 		maxCache:        1000, // Maximum number of cached expressions
 		customFunctions: make(map[string]GuardFunction),
 		metrics:         &GuardMetrics{},
@@ -79,6 +79,9 @@ type EvaluationContext struct {
 	Statechart      *sc.Statechart         // Full statechart context
 	CustomVariables map[string]interface{} // Custom variables for expression evaluation
 	TimeContext     *TimeContext           // Time-related context
+
+	types varTypes     // the declared types of context variables
+	defs  *definitions // the statechart's definitions
 }
 
 // TimeContext provides time-related data for guard evaluation
@@ -125,7 +128,7 @@ func (ge *GuardEvaluator) EvaluateGuard(guard *sc.Guard, context *EvaluationCont
 	if c := guard.Condition; c != nil {
 		var r *GuardResult
 		var err error
-		switch c.Type {
+		switch sc.TypeOf(c) {
 		case sc.ExpressionTypeCEL:
 			r, err = ge.evaluateCEL(c.Source, context, start)
 		case sc.ExpressionTypeStarlark:
@@ -133,7 +136,7 @@ func (ge *GuardEvaluator) EvaluateGuard(guard *sc.Guard, context *EvaluationCont
 		case sc.ExpressionTypeRaw:
 			err = fmt.Errorf("raw guard condition cannot be evaluated")
 		default:
-			err = fmt.Errorf("guard condition has invalid type %v", c.Type)
+			err = fmt.Errorf("guard condition has invalid type %v", sc.TypeOf(c))
 		}
 		if err != nil {
 			ge.mu.Lock()
@@ -158,26 +161,49 @@ func (ge *GuardEvaluator) EvaluateGuard(guard *sc.Guard, context *EvaluationCont
 	return ge.evaluateLegacyExpression(guard.Expression, guard.Language, context, start)
 }
 
-// celEnv is the environment every CEL guard is compiled in.
+// programKey distinguishes different meanings of the same source.
+// A chart's definitions are immutable. Only observations see in_state.
+type programKey struct {
+	source      string
+	defs        *definitions
+	observation bool
+}
+
 var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 	return cel.NewEnv(
-		cel.Declarations(
-			decls.NewVar("context", decls.NewMapType(decls.String, decls.Dyn)),
-			decls.NewVar("event", decls.Dyn),
-		),
+		cel.Variable("context", cel.MapType(cel.StringType, cel.DynType)),
+		cel.Variable("event", cel.DynType),
+		ext.Strings(),
+		ext.Bindings(),
+		ext.TwoVarComprehensions(),
 	)
 })
 
-// celProgram returns the compiled program for source, and whether it came
-// from the cache.
-func (ge *GuardEvaluator) celProgram(source string) (cel.Program, bool, error) {
+var observationEnv = sync.OnceValues(func() (*cel.Env, error) {
+	base, err := celEnv()
+	if err != nil {
+		return nil, err
+	}
+	return base.Extend(cel.Variable(statesVar, cel.ListType(cel.StringType)), cel.Macros(inStateMacro))
+})
+
+// celProgram returns the compiled program and whether it came from the cache.
+func (ge *GuardEvaluator) celProgram(source string, defs *definitions, observation bool) (cel.Program, bool, error) {
+	key := programKey{source, defs, observation}
 	ge.mu.RLock()
-	prg, ok := ge.celPrograms[source]
+	prg, ok := ge.celPrograms[key]
 	ge.mu.RUnlock()
 	if ok {
 		return prg, true, nil
 	}
-	env, err := celEnv()
+	base := celEnv
+	if observation {
+		base = observationEnv
+	}
+	env, err := base()
+	if err == nil && defs != nil {
+		env, err = env.Extend(cel.Macros(defs.macros...))
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to create CEL env: %w", err)
 	}
@@ -197,18 +223,26 @@ func (ge *GuardEvaluator) celProgram(source string) (cel.Program, bool, error) {
 			break
 		}
 	}
-	ge.celPrograms[source] = prg
+	ge.celPrograms[key] = prg
 	return prg, false, nil
 }
 
 // evaluateCEL evaluates a CEL expression.
 func (ge *GuardEvaluator) evaluateCEL(source string, context *EvaluationContext, start time.Time) (*GuardResult, error) {
-	prg, hit, err := ge.celProgram(source)
+	var defs *definitions
+	if context != nil {
+		defs = context.defs
+	}
+	prg, hit, err := ge.celProgram(source, defs, false)
 	if err != nil {
 		return nil, err
 	}
 
-	out, _, err := prg.Eval(guardVariables(context))
+	vars, err := guardVariables(context)
+	if err != nil {
+		return nil, err
+	}
+	out, _, err := prg.Eval(vars)
 	if err != nil {
 		return nil, fmt.Errorf("CEL eval error: %w", err)
 	}
@@ -230,7 +264,11 @@ func (ge *GuardEvaluator) evaluateCEL(source string, context *EvaluationContext,
 func (ge *GuardEvaluator) evaluateStarlark(source string, context *EvaluationContext, start time.Time) (*GuardResult, error) {
 	thread := &starlark.Thread{Name: "guard_eval"}
 	globals := starlark.StringDict{}
-	for k, v := range guardVariables(context) {
+	vars, err := guardVariables(context)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range vars {
 		sv, err := toStarlark(v)
 		if err != nil {
 			return nil, fmt.Errorf("guard variable %s: %w", k, err)
@@ -253,15 +291,28 @@ func (ge *GuardEvaluator) evaluateStarlark(source string, context *EvaluationCon
 	return nil, fmt.Errorf("Starlark expression must return bool, got %s", val.Type())
 }
 
+// evaluationContext supplies the chart's definitions and variable types
+// to guards, assignments and observations.
+func (s *Statechart) evaluationContext(ctx *structpb.Struct, event *sc.Event) (*EvaluationContext, error) {
+	defs, err := s.definitions()
+	if err != nil {
+		return nil, err
+	}
+	return &EvaluationContext{Variables: ctx, Event: event, types: s.varTypes(), defs: defs}, nil
+}
+
 // guardVariables returns the variables a CEL or Starlark condition sees:
-// context, the machine context, and event, the triggering event with its
-// name and data. Both are empty maps when absent.
-func guardVariables(context *EvaluationContext) map[string]any {
+// context, the machine context, with declared variables of their types;
+// event, the triggering event with its name and data. Both are empty maps when absent.
+func guardVariables(context *EvaluationContext) (map[string]any, error) {
 	ctx := map[string]any{}
 	event := map[string]any{}
 	if context != nil {
 		if context.Variables != nil {
-			ctx = context.Variables.AsMap()
+			var err error
+			if ctx, err = context.types.decode(context.Variables); err != nil {
+				return nil, err
+			}
 		}
 		if e := context.Event; e != nil {
 			event["name"] = e.Label
@@ -272,7 +323,7 @@ func guardVariables(context *EvaluationContext) map[string]any {
 			event["data"] = data
 		}
 	}
-	return map[string]any{"context": ctx, "event": event}
+	return map[string]any{"context": ctx, "event": event}, nil
 }
 
 // toStarlark converts a value from structpb.Struct.AsMap to Starlark.
@@ -282,6 +333,8 @@ func toStarlark(v any) (starlark.Value, error) {
 		return starlark.None, nil
 	case bool:
 		return starlark.Bool(v), nil
+	case int64:
+		return starlark.MakeInt64(v), nil
 	case float64:
 		if v == float64(int64(v)) {
 			return starlark.MakeInt64(int64(v)), nil
@@ -1340,7 +1393,7 @@ func (ge *GuardEvaluator) ClearCache() {
 	defer ge.mu.Unlock()
 
 	ge.cache = make(map[string]*GuardExpression)
-	ge.celPrograms = make(map[string]cel.Program)
+	ge.celPrograms = make(map[programKey]cel.Program)
 }
 
 // GetCacheSize returns the current cache size

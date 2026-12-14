@@ -22,7 +22,9 @@ type MachineWrapper struct {
 	errors         []error
 }
 
-// NewMachine creates a new machine wrapper from a statechart and optional initial configuration.
+// NewMachine returns a stopped machine for statechart in its initial
+// configuration. If initialContext is nil, the machine starts with a
+// copy of the statechart's variables. Reset restores the initial context.
 func NewMachine(statechart *Statechart, id string, initialContext *structpb.Struct) (*MachineWrapper, error) {
 	if statechart == nil {
 		return nil, fmt.Errorf("statechart cannot be nil")
@@ -42,11 +44,8 @@ func NewMachine(statechart *Statechart, id string, initialContext *structpb.Stru
 		return nil, fmt.Errorf("failed to compute initial configuration: %w", err)
 	}
 
-	// Create default context if none provided
 	if initialContext == nil {
-		initialContext = &structpb.Struct{
-			Fields: make(map[string]*structpb.Value),
-		}
+		initialContext = statechart.InitialContext()
 	}
 
 	machine := &sc.Machine{
@@ -102,7 +101,7 @@ func (m *MachineWrapper) Start() error {
 		}
 		slices.SortFunc(states, func(a, b *sc.State) int { return x.order[a.Label] - x.order[b.Label] })
 		for _, s := range states {
-			if err := m.enter(x, s, active, &internal); err != nil {
+			if err := m.enter(x, s, active, nil, &internal); err != nil {
 				m.addError(err)
 				return fmt.Errorf("entering %s: %w", s.Label, err)
 			}
@@ -118,7 +117,7 @@ func (m *MachineWrapper) Start() error {
 	if m.haltIfFinal(x, active) {
 		return nil
 	}
-	_, err := m.step(x, "", internal)
+	_, err := m.step(x, nil, internal)
 	return err
 }
 
@@ -296,6 +295,13 @@ const maxMicrosteps = 1000
 // language or one that names a missing variable, disables its transition
 // and is recorded in GetErrors; it does not fail the step.
 func (m *MachineWrapper) Step(eventName string) (bool, error) {
+	return m.StepEvent(eventOf(eventName))
+}
+
+// StepEvent is like [MachineWrapper.Step] with event parameters. Guards
+// and actions can read the parameters as event.data. A nil event or
+// an empty label takes only eventless transitions.
+func (m *MachineWrapper) StepEvent(e *sc.Event) (bool, error) {
 	if m == nil {
 		return false, fmt.Errorf("machine is nil")
 	}
@@ -308,12 +314,20 @@ func (m *MachineWrapper) Step(eventName string) (bool, error) {
 		return false, err
 	}
 
-	return m.step(newChartIndex(m.statechart.RootState), eventName, nil)
+	return m.step(newChartIndex(m.statechart.RootState), e, nil)
 }
 
-// step runs a macrostep for eventName and then for the internal events
-// already raised (assumes lock is held).
-func (m *MachineWrapper) step(x *chartIndex, eventName string, internal []string) (bool, error) {
+// eventOf returns an event with label name, or nil if name is empty.
+func eventOf(name string) *sc.Event {
+	if name == "" {
+		return nil
+	}
+	return &sc.Event{Label: name}
+}
+
+// step runs a macrostep for event, which may be nil, and then for the
+// internal events already raised (assumes lock is held).
+func (m *MachineWrapper) step(x *chartIndex, event *sc.Event, internal []string) (bool, error) {
 	docOrder := make(map[*sc.Transition]int, len(m.statechart.Transitions))
 	eventless := false
 	for i, t := range m.statechart.Transitions {
@@ -322,8 +336,8 @@ func (m *MachineWrapper) step(x *chartIndex, eventName string, internal []string
 	}
 
 	fired := false
-	if eventName != "" {
-		ok, err := m.microstep(x, docOrder, eventName, &internal)
+	if event.GetLabel() != "" {
+		ok, err := m.microstep(x, docOrder, event, &internal)
 		if err != nil {
 			m.addError(err)
 			return fired, err
@@ -339,13 +353,13 @@ func (m *MachineWrapper) step(x *chartIndex, eventName string, internal []string
 		var ok bool
 		var err error
 		if eventless { // skip the scan for charts without eventless transitions
-			ok, err = m.microstep(x, docOrder, "", &internal)
+			ok, err = m.microstep(x, docOrder, nil, &internal)
 		}
 		if err == nil && !ok {
 			if len(internal) == 0 {
 				break
 			}
-			event := internal[0]
+			event := &sc.Event{Label: internal[0]}
 			internal = internal[1:]
 			ok, err = m.microstep(x, docOrder, event, &internal)
 		}
@@ -358,14 +372,15 @@ func (m *MachineWrapper) step(x *chartIndex, eventName string, internal []string
 	return fired, nil
 }
 
-// microstep takes the transitions that event enables in the current
-// configuration and reports whether there were any. Done events raised by
-// entering final states are appended to internal.
-func (m *MachineWrapper) microstep(x *chartIndex, docOrder map[*sc.Transition]int, event string, internal *[]string) (bool, error) {
+// microstep takes the transitions that event, which is nil for
+// eventless transitions, enables in the current configuration and
+// reports whether there were any. Done events raised by entering final
+// states are appended to internal.
+func (m *MachineWrapper) microstep(x *chartIndex, docOrder map[*sc.Transition]int, event *sc.Event, internal *[]string) (bool, error) {
 	active := m.activeSet()
 	var enabled []*sc.Transition
 	for _, t := range m.statechart.Transitions {
-		if t.Event != event || len(t.From) == 0 {
+		if t.Event != event.GetLabel() || len(t.From) == 0 {
 			continue
 		}
 		// A transition with several sources is a join: every source
@@ -390,11 +405,15 @@ func (m *MachineWrapper) microstep(x *chartIndex, docOrder map[*sc.Transition]in
 	}
 
 	start := m.cloneConfiguration(m.Configuration)
-	if err := m.fire(x, selected, active, internal); err != nil {
+	if err := m.fire(x, selected, active, event, internal); err != nil {
 		return false, fmt.Errorf("failed to execute transitions: %w", err)
 	}
+	recorded := &sc.Event{Label: event.GetLabel()}
+	if p := event.GetParameters(); p != nil {
+		recorded.Parameters = proto.Clone(p).(*structpb.Struct)
+	}
 	m.addStep(&sc.Step{
-		Events:                 []*sc.Event{{Label: event}},
+		Events:                 []*sc.Event{recorded},
 		Transitions:            selected,
 		StartingConfiguration:  start,
 		ResultingConfiguration: m.cloneConfiguration(m.Configuration),
@@ -430,18 +449,18 @@ func topState(root *sc.State) *sc.State {
 	return root
 }
 
-// fire takes transitions, updating active and the machine configuration.
-// Done events raised by entering final states are appended to internal.
-func (m *MachineWrapper) fire(x *chartIndex, transitions []*sc.Transition, active map[string]bool, internal *[]string) error {
+// fire takes transitions triggered by event, which is nil for eventless
+// transitions. It adds done events raised on entry to internal.
+func (m *MachineWrapper) fire(x *chartIndex, transitions []*sc.Transition, active map[string]bool, event *sc.Event, internal *[]string) error {
 	if m.Configuration.History == nil {
 		m.Configuration.History = make(map[string]*sc.Configuration)
 	}
 	exited, entered, err := x.take(transitions, active, m.Configuration.History, transitionHooks{
-		exit: func(s *sc.State) error { return m.executeActions(s.ExitActions) },
+		exit: func(s *sc.State) error { return m.executeActions(s.ExitActions, event) },
 		transition: func(t *sc.Transition) error {
-			return m.executeActions(t.Actions)
+			return m.executeActions(t.Actions, event)
 		},
-		enter: func(s *sc.State) error { return m.enter(x, s, active, internal) },
+		enter: func(s *sc.State) error { return m.enter(x, s, active, event, internal) },
 	})
 	if err != nil {
 		return err
@@ -454,8 +473,8 @@ func (m *MachineWrapper) fire(x *chartIndex, transitions []*sc.Transition, activ
 
 // enter runs the entry actions of s, which has just become active, and
 // appends the done events that entering it raises to internal.
-func (m *MachineWrapper) enter(x *chartIndex, s *sc.State, active map[string]bool, internal *[]string) error {
-	if err := m.executeActions(s.EntryActions); err != nil {
+func (m *MachineWrapper) enter(x *chartIndex, s *sc.State, active map[string]bool, event *sc.Event, internal *[]string) error {
+	if err := m.executeActions(s.EntryActions, event); err != nil {
 		return err
 	}
 	p := x.parent[s.Label]
@@ -510,23 +529,19 @@ func (m *MachineWrapper) cloneConfiguration(config *sc.Configuration) *sc.Config
 }
 
 // evaluateGuard evaluates guard against the current context and the
-// triggering event, which is empty for an eventless transition. A nil
+// triggering event, which is nil for an eventless transition. A nil
 // guard is true.
-func (m *MachineWrapper) evaluateGuard(guard *sc.Guard, event string) (bool, error) {
+func (m *MachineWrapper) evaluateGuard(guard *sc.Guard, event *sc.Event) (bool, error) {
 	if guard == nil {
 		return true, nil
 	}
-	evalContext := &EvaluationContext{
-		Variables:    m.Context,
-		ActiveStates: m.getActiveStateLabels(),
-		Statechart:   m.Statechart,
-		TimeContext: &TimeContext{
-			CurrentTime: time.Now().UnixMilli(),
-		},
+	evalContext, err := m.statechart.evaluationContext(m.Context, event)
+	if err != nil {
+		return false, err
 	}
-	if event != "" {
-		evalContext.Event = &sc.Event{Label: event}
-	}
+	evalContext.ActiveStates = m.getActiveStateLabels()
+	evalContext.Statechart = m.Statechart
+	evalContext.TimeContext = &TimeContext{CurrentTime: time.Now().UnixMilli()}
 	result, err := globalGuardEvaluator.EvaluateGuard(guard, evalContext)
 	if err != nil {
 		return false, err
@@ -545,24 +560,27 @@ func (m *MachineWrapper) getActiveStateLabels() []string {
 	return labels
 }
 
-// executeActions executes actions in order.
-func (m *MachineWrapper) executeActions(actions []*sc.Action) error {
+// executeActions executes actions in order for event, which may be nil.
+func (m *MachineWrapper) executeActions(actions []*sc.Action, event *sc.Event) error {
 	for _, a := range actions {
-		if err := m.executeAction(a); err != nil {
+		if err := m.executeAction(a, event); err != nil {
 			return fmt.Errorf("action %s: %w", a.Label, err)
 		}
 	}
 	return nil
 }
 
-// executeAction executes an action, potentially modifying the machine context.
-func (m *MachineWrapper) executeAction(action *sc.Action) error {
+// executeAction executes an action for event, potentially modifying the
+// machine context. An action with a CEL body sets the entries of the
+// map it evaluates to in the context.
+func (m *MachineWrapper) executeAction(action *sc.Action, event *sc.Event) error {
+	if sc.TypeOf(action.GetBody()) == sc.ExpressionTypeCEL {
+		return m.statechart.assign(action.Body, m.Context, event)
+	}
 	if action == nil || action.Label == "" {
 		return nil // No action to execute
 	}
 
-	// For now, implement a simple action executor
-	// In a production system, you would have a registry of action handlers
 	return m.executeActionByLabel(action.Label)
 }
 

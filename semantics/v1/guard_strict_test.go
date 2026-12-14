@@ -45,10 +45,16 @@ func TestConditionGuardsEvaluated(t *testing.T) {
 		events: []string{"E"},
 		want:   []string{"C"},
 	}, {
-		name:   "unspecified",
-		chart:  chart(withCondition(tr("b", "A", "E", "B"), sc.ExpressionTypeUnspecified, "true")),
+		// An unspecified type with a source is CEL.
+		name:   "unspecified false",
+		chart:  chart(withCondition(tr("b", "A", "E", "B"), sc.ExpressionTypeUnspecified, "1 > 2")),
 		events: []string{"E"},
 		want:   []string{"C"},
+	}, {
+		name:   "unspecified true",
+		chart:  chart(withCondition(tr("b", "A", "E", "B"), sc.ExpressionTypeUnspecified, "2 > 1")),
+		events: []string{"E"},
+		want:   []string{"B"},
 	}})
 }
 
@@ -76,7 +82,7 @@ func TestUnknownGuardLanguage(t *testing.T) {
 		{"python", &sc.Guard{Expression: "true", Language: "python"}},
 		{"xstate", &sc.Guard{Expression: "isValid", Language: "xstate"}},
 		{"raw condition", &sc.Guard{Condition: &sc.Expression{Type: sc.ExpressionTypeRaw, Source: "true"}}},
-		{"unspecified condition", &sc.Guard{Condition: &sc.Expression{Source: "true"}}},
+		{"empty condition", &sc.Guard{Condition: &sc.Expression{}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

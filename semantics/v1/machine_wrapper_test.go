@@ -107,7 +107,7 @@ func TestMachineWrapperGuardEvaluation(t *testing.T) {
 
 	// Test guard evaluation
 	guard1 := &sc.Guard{Expression: "context.count < 5"}
-	result1, err := machine.evaluateGuard(guard1, "")
+	result1, err := machine.evaluateGuard(guard1, nil)
 	if err != nil {
 		t.Errorf("Guard evaluation failed: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestMachineWrapperGuardEvaluation(t *testing.T) {
 	}
 
 	guard2 := &sc.Guard{Expression: "context.count >= 5"}
-	result2, err := machine.evaluateGuard(guard2, "")
+	result2, err := machine.evaluateGuard(guard2, nil)
 	if err != nil {
 		t.Errorf("Guard evaluation failed: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestMachineWrapperActionExecution(t *testing.T) {
 
 	// Test increment action
 	action := &sc.Action{Label: "increment_count"}
-	if err := machine.executeAction(action); err != nil {
+	if err := machine.executeAction(action, nil); err != nil {
 		t.Errorf("Action execution failed: %v", err)
 	}
 
@@ -150,7 +150,7 @@ func TestMachineWrapperActionExecution(t *testing.T) {
 
 	// Test reset action
 	resetAction := &sc.Action{Label: "reset_count"}
-	if err := machine.executeAction(resetAction); err != nil {
+	if err := machine.executeAction(resetAction, nil); err != nil {
 		t.Errorf("Reset action execution failed: %v", err)
 	}
 

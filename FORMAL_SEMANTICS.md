@@ -136,6 +136,27 @@ entry algorithms. The runtime recognizes a small set of action labels.
 The enumerator's `raise:`, `emit:` and `send:` conventions apply only to
 the enumerator.
 
+### Data and observations
+
+`NewMachine` starts with a copy of the chart's variables unless the caller
+supplies a context. `StepEvent` matches the event label. Guards and CEL
+actions see the label as `event.name` and the parameters as `event.data`.
+A later eventless step sees an empty event.
+
+A condition or action with source text and no language defaults to CEL.
+A CEL action returns a map of updates to `context`. For example,
+`{'a': context.b, 'b': context.a}` swaps two variables. All entries read
+the pre-action context. If conversion fails, that action writes nothing.
+The next action sees the updates. A declared `INT` is a signed 64-bit
+integer in CEL. The runtime stores it as a decimal string to preserve
+values outside the safe integer range of a protobuf `Struct` number.
+
+A chart can define nonrecursive CEL expressions. Calls expand before
+type checking, with bound variables renamed to avoid capturing arguments.
+`Observe` reads a named expression between steps. Only an observation
+can use `in_state(label)` to test whether a state is active. These data
+operations belong to the Go runtime, outside the Lean reaction model.
+
 ### Run to completion
 
 After processing the external event, the machine takes eventless steps

@@ -21,32 +21,28 @@ type TransitionStep struct {
 
 // TransitionResult represents the result of executing transitions.
 type TransitionResult struct {
-	Executed    bool
-	Steps       []*TransitionStep
-	NewConfig   *sc.Configuration
-	NewContext  *structpb.Struct
-	Error       error
+	Executed   bool
+	Steps      []*TransitionStep
+	NewConfig  *sc.Configuration
+	NewContext *structpb.Struct
+	Error      error
 }
 
-// ExecuteTransitions executes all enabled transitions for a given event.
-// This implements the complete transition execution algorithm following Harel's semantics.
+// ExecuteTransitions takes one step for event.
 func (s *Statechart) ExecuteTransitions(config *sc.Configuration, context *structpb.Struct, event string) (*TransitionResult, error) {
-	if config == nil {
-		return nil, fmt.Errorf("configuration cannot be nil")
-	}
+	return s.ExecuteTransitionsWithEvent(config, context, eventOf(event))
+}
 
-	// Find all enabled transitions for the event
-	enabledTransitions, err := s.FindEnabledTransitions(config, context, event)
+// ExecuteTransitionsWithEvent is like [Statechart.ExecuteTransitions] with
+// event parameters. A nil event or an empty label selects eventless transitions.
+// The returned context includes the actions' assignments.
+func (s *Statechart) ExecuteTransitionsWithEvent(config *sc.Configuration, context *structpb.Struct, event *sc.Event) (*TransitionResult, error) {
+	if event.GetLabel() == "" {
+		event = nil
+	}
+	enabledTransitions, err := s.FindEnabledTransitionsWithEvent(config, context, event)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find enabled transitions: %w", err)
-	}
-
-	if len(enabledTransitions) == 0 {
-		return &TransitionResult{
-			Executed:   false,
-			NewConfig:  config,
-			NewContext: context,
-		}, nil
 	}
 
 	// Resolve conflicts among enabled transitions
@@ -64,7 +60,7 @@ func (s *Statechart) ExecuteTransitions(config *sc.Configuration, context *struc
 	}
 
 	// Execute the selected transitions
-	result, err := s.executeSelectedTransitions(selectedTransitions, config, context)
+	result, err := s.executeSelectedTransitions(selectedTransitions, config, context, event)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute transitions: %w", err)
 	}
@@ -72,23 +68,26 @@ func (s *Statechart) ExecuteTransitions(config *sc.Configuration, context *struc
 	return result, nil
 }
 
-// FindEnabledTransitions finds all transitions that are enabled for the given event and configuration.
+// FindEnabledTransitions finds the transitions enabled by event.
 func (s *Statechart) FindEnabledTransitions(config *sc.Configuration, context *structpb.Struct, event string) ([]*sc.Transition, error) {
-	var enabled []*sc.Transition
+	return s.FindEnabledTransitionsWithEvent(config, context, eventOf(event))
+}
 
-	active := s.activeSet(config)
-
-	// Create event object for guard evaluation
-	eventObj := &sc.Event{
-		Label: event,
-		Parameters: &structpb.Struct{
-			Fields: make(map[string]*structpb.Value),
-		},
+// FindEnabledTransitionsWithEvent is like [Statechart.FindEnabledTransitions]
+// with event parameters. A nil event or an empty label selects eventless transitions.
+func (s *Statechart) FindEnabledTransitionsWithEvent(config *sc.Configuration, context *structpb.Struct, event *sc.Event) ([]*sc.Transition, error) {
+	if config == nil {
+		return nil, fmt.Errorf("configuration cannot be nil")
 	}
+	if event.GetLabel() == "" {
+		event = nil
+	}
+	var enabled []*sc.Transition
+	active := s.activeSet(config)
 
 	// Check each transition
 	for _, transition := range s.Transitions {
-		if transition.Event != event {
+		if transition.Event != event.GetLabel() {
 			continue
 		}
 
@@ -99,7 +98,7 @@ func (s *Statechart) FindEnabledTransitions(config *sc.Configuration, context *s
 		}
 
 		// Evaluate guard condition with full context
-		guardPasses, err := s.EvaluateGuardWithTransition(transition.Guard, context, eventObj, transition)
+		guardPasses, err := s.EvaluateGuardWithTransition(transition.Guard, context, event, transition)
 		if err != nil {
 			return nil, fmt.Errorf("failed to evaluate guard for transition %s: %w", transition.Label, err)
 		}
@@ -144,17 +143,20 @@ func (s *Statechart) activeSet(config *sc.Configuration) map[string]bool {
 // registered as "exit_<label>" and the state's ExitActions; then the
 // transition actions; then for each entered state, outermost first, the
 // action registered as "entry_<label>" and the state's EntryActions.
-func (s *Statechart) executeSelectedTransitions(transitions []*sc.Transition, config *sc.Configuration, context *structpb.Struct) (*TransitionResult, error) {
+func (s *Statechart) executeSelectedTransitions(transitions []*sc.Transition, config *sc.Configuration, context *structpb.Struct, event *sc.Event) (*TransitionResult, error) {
 	active := s.activeSet(config)
 	history := make(map[string]*sc.Configuration, len(config.History))
 	for k, v := range config.History {
 		history[k] = v
 	}
 	newContext := s.cloneContext(context)
+	if newContext == nil {
+		newContext = &structpb.Struct{}
+	}
 	var executedActions []*sc.Action
 	run := func(actions []*sc.Action) error {
 		for _, a := range actions {
-			if err := s.ExecuteAction(a, newContext); err != nil {
+			if err := s.executeAction(a, newContext, event); err != nil {
 				return fmt.Errorf("action %s: %w", a.Label, err)
 			}
 			executedActions = append(executedActions, a)
@@ -249,39 +251,20 @@ func (s *Statechart) EvaluateGuard(guard *sc.Guard, context *structpb.Struct) (b
 
 // EvaluateGuardWithEvent evaluates a guard condition with event context.
 func (s *Statechart) EvaluateGuardWithEvent(guard *sc.Guard, context *structpb.Struct, event *sc.Event) (bool, error) {
-	if guard == nil {
-		return true, nil
-	}
-
-	// Create evaluation context
-	evalContext := &EvaluationContext{
-		Variables: context,
-		Event:     event,
-		StateData: make(map[string]interface{}),
-	}
-
-	// Use the global guard evaluator
-	result, err := globalGuardEvaluator.EvaluateGuard(guard, evalContext)
-	if err != nil {
-		return false, fmt.Errorf("guard evaluation failed: %w", err)
-	}
-
-	return result.Value, nil
+	return s.EvaluateGuardWithTransition(guard, context, event, nil)
 }
 
-// EvaluateGuardWithTransition evaluates a guard condition with full transition context.
+// EvaluateGuardWithTransition evaluates a guard with its transition and event.
 func (s *Statechart) EvaluateGuardWithTransition(guard *sc.Guard, context *structpb.Struct, event *sc.Event, transition *sc.Transition) (bool, error) {
 	if guard == nil {
 		return true, nil
 	}
-
-	// Create evaluation context with full information
-	evalContext := &EvaluationContext{
-		Variables:  context,
-		Event:      event,
-		StateData:  make(map[string]interface{}),
-		Transition: transition,
+	evalContext, err := s.evaluationContext(context, event)
+	if err != nil {
+		return false, err
 	}
+	evalContext.Transition = transition
+	evalContext.StateData = make(map[string]any)
 
 	// Add transition-specific state data
 	if transition != nil {
@@ -305,14 +288,19 @@ func (s *Statechart) evaluateGuardExpression(expression string, context *structp
 	return EvaluateGuardExpression(expression, context)
 }
 
-// ExecuteAction executes an action.
+// ExecuteAction evaluates a CEL assignment in context, or runs the
+// registered action for its label if it has no CEL body.
 func (s *Statechart) ExecuteAction(action *sc.Action, context *structpb.Struct) error {
+	return s.executeAction(action, context, nil)
+}
+
+func (s *Statechart) executeAction(action *sc.Action, context *structpb.Struct, event *sc.Event) error {
 	if action == nil {
 		return nil
 	}
-
-	// This is a simplified action execution
-	// In a production system, you would have a proper action registry
+	if sc.TypeOf(action.Body) == sc.ExpressionTypeCEL {
+		return s.assign(action.Body, context, event)
+	}
 	return s.executeActionByLabel(action.Label, context)
 }
 
@@ -330,7 +318,7 @@ func NewActionRegistry() *ActionRegistry {
 	registry := &ActionRegistry{
 		executors: make(map[string]ActionExecutor),
 	}
-	
+
 	// Register default actions
 	registry.RegisterAction("increment_count", func(context *structpb.Struct) error {
 		if context != nil && context.Fields != nil {
@@ -342,7 +330,7 @@ func NewActionRegistry() *ActionRegistry {
 		}
 		return nil
 	})
-	
+
 	registry.RegisterAction("decrement_count", func(context *structpb.Struct) error {
 		if context != nil && context.Fields != nil {
 			if countValue, exists := context.Fields["count"]; exists {
@@ -353,14 +341,14 @@ func NewActionRegistry() *ActionRegistry {
 		}
 		return nil
 	})
-	
+
 	registry.RegisterAction("reset_count", func(context *structpb.Struct) error {
 		if context != nil && context.Fields != nil {
 			context.Fields["count"] = structpb.NewNumberValue(0)
 		}
 		return nil
 	})
-	
+
 	// Register some example entry/exit actions
 	registry.RegisterAction("entry_On", func(context *structpb.Struct) error {
 		if context != nil && context.Fields != nil {
@@ -368,14 +356,14 @@ func NewActionRegistry() *ActionRegistry {
 		}
 		return nil
 	})
-	
+
 	registry.RegisterAction("exit_Off", func(context *structpb.Struct) error {
 		if context != nil && context.Fields != nil {
 			context.Fields["off_exited"] = structpb.NewBoolValue(true)
 		}
 		return nil
 	})
-	
+
 	return registry
 }
 
@@ -391,12 +379,12 @@ func (ar *ActionRegistry) ExecuteAction(label string, context *structpb.Struct) 
 	ar.mu.RLock()
 	executor, exists := ar.executors[label]
 	ar.mu.RUnlock()
-	
+
 	if !exists {
 		// Unknown action - could log this or just ignore
 		return nil
 	}
-	
+
 	return executor(context)
 }
 
@@ -488,7 +476,7 @@ func (s *Statechart) GetTransitionsByEvent(event string) []*sc.Transition {
 func (s *Statechart) GetTransitionsFromState(state StateLabel) []*sc.Transition {
 	var result []*sc.Transition
 	stateStr := string(state)
-	
+
 	for _, transition := range s.Transitions {
 		if slices.Contains(transition.From, stateStr) {
 			result = append(result, transition)
@@ -501,7 +489,7 @@ func (s *Statechart) GetTransitionsFromState(state StateLabel) []*sc.Transition 
 func (s *Statechart) GetTransitionsToState(state StateLabel) []*sc.Transition {
 	var result []*sc.Transition
 	stateStr := string(state)
-	
+
 	for _, transition := range s.Transitions {
 		if slices.Contains(transition.To, stateStr) {
 			result = append(result, transition)
@@ -560,7 +548,7 @@ func (s *Statechart) ExecuteCompoundTransition(compound *CompoundTransition, con
 	}
 
 	// Execute all transitions atomically
-	result, err := s.executeSelectedTransitions(compound.Transitions, config, context)
+	result, err := s.executeSelectedTransitions(compound.Transitions, config, context, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute compound transition: %w", err)
 	}
@@ -579,12 +567,12 @@ func (s *Statechart) ExecuteCompoundTransition(compound *CompoundTransition, con
 
 // CrossRegionTransition represents a transition that crosses orthogonal regions.
 type CrossRegionTransition struct {
-	Label       string
-	Sources     map[string]string // region -> source state mapping
-	Targets     map[string]string // region -> target state mapping
-	Event       string
-	Guard       *sc.Guard
-	Actions     []*sc.Action
+	Label   string
+	Sources map[string]string // region -> source state mapping
+	Targets map[string]string // region -> target state mapping
+	Event   string
+	Guard   *sc.Guard
+	Actions []*sc.Action
 }
 
 // ExecuteCrossRegionTransition executes a transition across multiple orthogonal regions.
@@ -632,7 +620,7 @@ func (s *Statechart) ExecuteCrossRegionTransition(crossTransition *CrossRegionTr
 
 	// Calculate the scope and state changes for cross-region transition
 	var exitStates, enterStates []StateLabel
-	
+
 	// Collect all states to exit and enter
 	for _, sourceState := range crossTransition.Sources {
 		exitStates = append(exitStates, StateLabel(sourceState))
@@ -721,13 +709,13 @@ func (s *Statechart) IsOrthogonalTransition(transition *sc.Transition) (bool, er
 // GetOrthogonalRegions returns all orthogonal regions in the statechart.
 func (s *Statechart) GetOrthogonalRegions() ([]*sc.State, error) {
 	var regions []*sc.State
-	
+
 	var findOrthogonalStates func(*sc.State) error
 	findOrthogonalStates = func(state *sc.State) error {
 		if state.Type == sc.StateTypeParallel {
 			regions = append(regions, state.Children...)
 		}
-		
+
 		for _, child := range state.Children {
 			if err := findOrthogonalStates(child); err != nil {
 				return err
@@ -735,11 +723,11 @@ func (s *Statechart) GetOrthogonalRegions() ([]*sc.State, error) {
 		}
 		return nil
 	}
-	
+
 	if err := findOrthogonalStates(s.RootState); err != nil {
 		return nil, err
 	}
-	
+
 	return regions, nil
 }
 

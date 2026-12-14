@@ -1,11 +1,9 @@
 // Package semantics provides the core semantic operations for statecharts.
 //
-// This package implements Harel's statechart semantics including:
-//
 // # Reconciled Paper Semantics
 //
-// The package also provides an explicit implementation of the operational
-// semantics formalized in Rik Eshuis, "Reconciling statechart semantics":
+// The package implements the four operational semantics that Rik Eshuis
+// describes in "Reconciling statechart semantics".
 //
 //   - fixpoint
 //   - Statemate
@@ -13,39 +11,41 @@
 //   - UML
 //
 // Use [Statechart.Reactions] or [Statechart.ReactionsWithOptions] when you
-// need the paper's execution models. The older [MachineWrapper] and
-// [EventProcessor] types remain useful runtime helpers, but they are not by
-// themselves the paper-faithful execution model.
+// need the paper's execution models. [MachineWrapper] and [EventProcessor]
+// use the runtime selection rules below.
 //
 // Internal event generation for the paper semantics engine is represented by
 // transition actions whose labels start with `raise:`, `emit:`, or `send:`.
 //
-// # Transition Execution
+// # Runtime selection
 //
-// The transition execution system follows the formal semantics defined by David Harel
-// in his original statechart formulation. The main components include:
+// For each active leaf, [MachineWrapper.Step] selects the enabled
+// transition of highest priority from that leaf or one of its ancestors.
+// Ties favor the deeper source and then the earlier transition in document
+// order. [Statechart.ResolveConflicts] handles overlapping exit sets.
 //
-//  1. Finding enabled transitions for a given event and configuration
-//  2. Resolving conflicts between competing transitions using priority rules
-//  3. Executing selected transitions with proper entry/exit semantics
-//  4. Supporting complex transition patterns (compound, cross-region)
+// # Event parameters and observations
 //
-// # Conflict Resolution
+// Use [MachineWrapper.StepEvent] to pass an event with parameters. Guards
+// and CEL actions can read event.name and event.data. A CEL action returns
+// a map of assignments to context. A guard or action with source text and
+// no explicit expression type defaults to CEL.
 //
-// When multiple transitions are enabled for the same event, conflicts are resolved using
-// these priority rules:
+// [MachineWrapper.Observe] evaluates a named expression over the current
+// context and active states. Only observations can use in_state(label).
 //
-//  1. Transitions from deeper states have higher priority (inner-to-outer precedence)
-//  2. Among transitions at the same hierarchical level, lexicographic ordering is used
-//  3. Transitions that share source states or ancestrally related source states conflict
+// To take a single step without starting a machine, use
+// [Statechart.InitialConfiguration] and [Statechart.InitialContext] with
+// [Statechart.FindEnabledTransitionsWithEvent] or
+// [Statechart.ExecuteTransitionsWithEvent]. Read the result with
+// [Statechart.Observe].
 //
 // # Entry/Exit Actions
 //
-// The system supports entry and exit actions through a convention-based approach:
-//
-//   - Entry actions: Named with prefix "entry_" + state label
-//   - Exit actions: Named with prefix "exit_" + state label
-//   - Actions are executed via a pluggable ActionRegistry system
+// The runtime runs exit actions from the inside out, transition actions
+// in document order, and entry actions from the outside in. The single-step
+// API also runs registered actions named "exit_" or "entry_" followed by
+// the state label.
 //
 // # Complex Transitions
 //
@@ -87,7 +87,4 @@
 //   - Determining ancestral relationships
 //   - Checking orthogonality between states
 //   - Configuration validation and default completion
-//
-// All operations are designed to be deterministic and follow the formal semantics
-// to ensure correct statechart behavior across different execution contexts.
 package semantics

@@ -114,6 +114,16 @@ func (s *Statechart) Validate() error {
 		return err
 	}
 
+	if err := s.checkDeclarations(); err != nil {
+		return err
+	}
+	if _, err := s.definitions(); err != nil {
+		return err
+	}
+	if err := s.checkObservations(); err != nil {
+		return err
+	}
+
 	// Validate transitions - check that final states have no outgoing transitions
 	for _, transition := range s.Transitions {
 		if len(transition.From) == 0 {
@@ -121,6 +131,9 @@ func (s *Statechart) Validate() error {
 		}
 		if slices.Contains(transition.From, s.RootState.Label) || slices.Contains(transition.To, s.RootState.Label) {
 			return fmt.Errorf("transition %s cannot leave or enter the root %s", transition.Label, s.RootState.Label)
+		}
+		if err := checkExpressions(transition); err != nil {
+			return err
 		}
 		for _, sourceLabel := range transition.From {
 			state, err := s.findState(StateLabel(sourceLabel))
@@ -184,4 +197,31 @@ func (s *Statechart) GetDepth(label StateLabel) (int, error) {
 	}
 
 	return depth, nil
+}
+
+// checkExpressions reports an error if t's guard condition or an
+// action body is empty or has an unknown type.
+func checkExpressions(t *sc.Transition) error {
+	check := func(what string, e *sc.Expression) error {
+		if e == nil {
+			return nil
+		}
+		switch typ := sc.TypeOf(e); typ {
+		case sc.ExpressionTypeUnspecified:
+			return fmt.Errorf("transition %s: %s is empty", t.Label, what)
+		case sc.ExpressionTypeRaw, sc.ExpressionTypeCEL, sc.ExpressionTypeStarlark:
+			return nil
+		default:
+			return fmt.Errorf("transition %s: %s has unknown type %v", t.Label, what, typ)
+		}
+	}
+	if err := check("guard condition", t.GetGuard().GetCondition()); err != nil {
+		return err
+	}
+	for _, a := range t.GetActions() {
+		if err := check("action body", a.GetBody()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

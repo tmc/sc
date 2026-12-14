@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tmc/sc"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -246,25 +247,19 @@ func (ep *EventProcessor) RemoveFilter(name string) {
 	}
 }
 
-// SendEvent sends an external event to the processor
+// SendEvent sends an external event to the processor. Guards and
+// action bodies see data, the event's parameters, as event.data.
 func (ep *EventProcessor) SendEvent(eventLabel string, data *structpb.Struct) error {
-	event := &ProcessedEvent{
-		Event:     &sc.Event{Label: eventLabel},
-		Type:      EventTypeExternal,
-		Priority:  PriorityNormal,
-		Timestamp: time.Now(),
-		Data:      data,
-		Source:    "external",
-		ID:        fmt.Sprintf("ext_%d_%s", time.Now().UnixNano(), eventLabel),
-	}
-
-	return ep.queue.Enqueue(*event)
+	return ep.SendEventWithPriority(eventLabel, PriorityNormal, data)
 }
 
-// SendEventWithPriority sends an event with specified priority
+// SendEventWithPriority queues a copy of data with the given priority.
 func (ep *EventProcessor) SendEventWithPriority(eventLabel string, priority EventPriority, data *structpb.Struct) error {
+	if data != nil {
+		data = proto.Clone(data).(*structpb.Struct)
+	}
 	event := &ProcessedEvent{
-		Event:     &sc.Event{Label: eventLabel},
+		Event:     &sc.Event{Label: eventLabel, Parameters: data},
 		Type:      EventTypeExternal,
 		Priority:  priority,
 		Timestamp: time.Now(),
@@ -340,7 +335,7 @@ func (ep *EventProcessor) processEvent(event ProcessedEvent) {
 	var err error
 	switch event.Type {
 	case EventTypeExternal, EventTypeInternal, EventTypeTimeout:
-		transitions, err = ep.step(event.Event.Label)
+		transitions, err = ep.step(event.Event)
 	case EventTypeEntry, EventTypeExit:
 		// Entry and exit are recorded as the processor takes transitions;
 		// as queued events they do nothing.
@@ -353,7 +348,7 @@ func (ep *EventProcessor) processEvent(event ProcessedEvent) {
 
 // step processes one event on the machine and returns the labels of the
 // transitions it took (assumes machineMutex is held).
-func (ep *EventProcessor) step(event string) ([]string, error) {
+func (ep *EventProcessor) step(event *sc.Event) ([]string, error) {
 	if ep.engine == nil {
 		return nil, fmt.Errorf("machine has no statechart")
 	}
