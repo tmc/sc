@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package statecharts.mining.v1;
+
+option go_package = "github.com/tmc/sc/gen/mining/v1;miningv1";
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// EventLog groups observations into traces or records a flat stream.
+message EventLog {
+  string id = 1;
+  string name = 2;
+  repeated TraceReference traces = 3;
+  repeated Observation observations = 4;
+}
+
+// TraceReference identifies a trace by URI or embeds it in the log.
+message TraceReference {
+  string id = 1;
+  string case_id = 2;
+  string uri = 3;
+  string checksum = 4;
+  string checksum_algorithm = 5;
+
+  // Field 6 is used for execution traces in other producers.
+  oneof trace {
+    ObservationTrace observation_trace = 7;
+  }
+
+  google.protobuf.Struct metadata = 8;
+}
+
+// ObservationTrace records observations in the order they occurred.
+message ObservationTrace {
+  repeated Observation observations = 1;
+}
+
+// Observation records what a system exposed at one step of a case.
+message Observation {
+  string id = 1;
+  google.protobuf.Timestamp observed_at = 2;
+  uint64 sequence = 3; // Increasing within a case. Gaps are allowed.
+  string case_id = 4;
+  repeated string observed_states = 5;
+  string observed_event = 6;
+
+  // A replay can store event parameters under "event" and the observed
+  // results under "observe". Both are maps keyed by name.
+  google.protobuf.Struct attributes = 7;
+}
