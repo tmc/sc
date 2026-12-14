@@ -89,6 +89,28 @@ instance (chart : Chart) : Decidable (IsStatechart chart) :=
      fun h => ⟨h.unique, h.orDefaults, h.leaves, h.rootOr, h.sources, h.targets, h.consistentSources,
        h.consistentTargets⟩⟩
 
+namespace IsStatechart
+
+variable {chart : Chart} (sc : IsStatechart chart) {t : Transition}
+
+include sc
+
+theorem hasLabel (ht : t ∈ chart.transitions) :
+    ∀ x ∈ t.sources ++ t.targets, HasLabel chart.root x := by
+  intro x hx
+  apply hasLabel_of_mem_allLabels
+  exact (List.mem_append.mp hx).elim ((sc.sources _ ht).2 x) ((sc.targets _ ht).2 x)
+
+theorem ne_nil (ht : t ∈ chart.transitions) : t.sources ++ t.targets ≠ [] :=
+  fun h => (sc.sources t ht).1 (List.append_eq_nil_iff.mp h).1
+
+/-- Every transition of a well-formed chart has a scope. -/
+theorem scope (ht : t ∈ chart.transitions) :
+    ∃ s, transitionScope chart.root t = some s :=
+  transitionScope_isSome (sc.ne_nil ht) (sc.hasLabel ht)
+
+end IsStatechart
+
 structure WellFormed (chart : Statechart) : Prop where
   orDefaults : AllOrStatesHaveDefault chart.root
   uniqueLabels : UniqueLabels chart.root

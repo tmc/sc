@@ -435,8 +435,8 @@ theorem Theorem1Hypotheses.layer_isStep_of_run (h : Theorem1Hypotheses chart con
         exact List.mem_singleton_self _
       exact hcu (hc t' List.mem_cons_self u (List.mem_cons_of_mem _ hu0))
     · -- Otherwise u conflicts with t', so event(u) precedes e.
-      obtain ⟨su, hsu⟩ := transitionScope_isSome (h.ne_nil huT) (h.hasLabel huT)
-      obtain ⟨st, hst⟩ := transitionScope_isSome (h.ne_nil ht') (h.hasLabel ht')
+      obtain ⟨su, hsu⟩ := h.sc.scope huT
+      obtain ⟨st, hst⟩ := h.sc.scope ht'
       have hmemC : ∀ x ∈ u.sources ++ t'.sources, x ∈ config := by
         intro x hx
         rcases List.mem_append.mp hx with hx | hx
@@ -807,13 +807,6 @@ theorem isStep_eventPart (sc : IsStatechart chart) {config input : List String}
     intro t hen hnf hs
     obtain ⟨x, hx, hev⟩ := hevent t [e] hen
     exact hnf ((hmem t).mpr ⟨hs, List.mem_singleton.mp hx ▸ hev⟩)
-  have hasLabel : ∀ t ∈ chart.transitions, ∀ x ∈ t.sources ++ t.targets, HasLabel chart.root x := by
-    intro t ht x hx
-    rcases List.mem_append.mp hx with hx | hx
-    · exact hasLabel_of_mem_allLabels ((sc.sources t ht).2 x hx)
-    · exact hasLabel_of_mem_allLabels ((sc.targets t ht).2 x hx)
-  have neNil : ∀ t ∈ chart.transitions, t.sources ++ t.targets ≠ [] :=
-    fun t ht hnil => (sc.sources t ht).1 (List.append_eq_nil_iff.mp hnil).1
   refine ⟨fun t ht => ?_, fun a ha b hb => hstep.2.1 a ((hmem a).mp ha).1 b ((hmem b).mp hb).1,
     ?_, fun t ht t' ht' hen hnf =>
       hstep.2.2.2 t ((hmem t).mp ht).1 t' ht' (hmono t' hen) (hout t' hen hnf)⟩
@@ -835,8 +828,8 @@ theorem isStep_eventPart (sc : IsStatechart chart) {config input : List String}
     · exact hcu (hc t List.mem_cons_self u
         (List.mem_cons_of_mem _ ((hmem u).mpr ⟨hu, hfe ▸ hf⟩)))
     · -- u and t conflict, so prec(f, e).
-      obtain ⟨su, hsu⟩ := transitionScope_isSome (neNil u huT) (hasLabel u huT)
-      obtain ⟨st, hst⟩ := transitionScope_isSome (neNil t ht) (hasLabel t ht)
+      obtain ⟨su, hsu⟩ := sc.scope huT
+      obtain ⟨st, hst⟩ := sc.scope ht
       have hrel := hen.2.1
       have hmemC : ∀ x ∈ u.sources ++ t.sources, x ∈ config := by
         intro x hx
@@ -849,8 +842,8 @@ theorem isStep_eventPart (sc : IsStatechart chart) {config input : List String}
         obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (sc.sources u huT).1
         obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ (sc.sources t ht).1
         exact hcu (transitionsConsistent_symmetric (transitionsConsistent_of_scopes sc.unique
-          hsu hst hx hy (hasLabel u huT x (List.mem_append_left _ hx))
-          (hasLabel t ht y (List.mem_append_left _ hy))
+          hsu hst hx hy (sc.hasLabel huT x (List.mem_append_left _ hx))
+          (sc.hasLabel ht y (List.mem_append_left _ hy))
           (consistent_of_legal sc.unique sc.leaves legal (hurel x hx) (hrel y hy)) hnrel))
       have hconf : transitionsConflict chart.root u t :=
         ⟨fun heq => hnS (heq ▸ hu), fun a ha b hb =>

@@ -423,14 +423,9 @@ theorem legal_nextConfig_of_isStep {chart : Chart} (sc : IsStatechart chart) {va
       (sc.consistentTargets t (hstep.1 t ht).1)
   refine legal_nextConfig sc.unique legal (fun t ht => ?_) hD hstep.2.1
   have htr := (hstep.1 t ht).1
-  obtain ⟨hsne, hsl⟩ := sc.sources t htr
+  have hsne := (sc.sources t htr).1
   obtain ⟨htne, htl⟩ := sc.targets t htr
-  obtain ⟨scope, hscope⟩ := transitionScope_isSome (root := chart.root) (t := t)
-    (by simp [hsne])
-    (fun x hx => hasLabel_of_mem_allLabels (by
-      rcases List.mem_append.mp hx with h | h
-      · exact hsl x h
-      · exact htl x h))
+  obtain ⟨scope, hscope⟩ := sc.scope htr
   obtain ⟨s, hs⟩ := List.exists_mem_of_ne_nil t.sources hsne
   obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil t.targets htne
   refine ⟨scope, hscope, mem_of_within sc.unique legal ((hstep.1 t ht).2.1 s hs)

@@ -160,17 +160,6 @@ theorem exists_stutteringPath {α β : Type} {next : β -> β -> Prop} {R : α -
 
 -- Configurations.
 
-theorem normalizeLabels_idem (l : List String) :
-    normalizeLabels (normalizeLabels l) = normalizeLabels l :=
-  normalizeLabels_congr fun _ => mem_normalizeLabels
-
-theorem normalized_initialConfiguration (root : State) :
-    normalizeLabels root.initialConfiguration = root.initialConfiguration := by
-  unfold State.initialConfiguration State.defaultCompletion
-  split
-  · rfl
-  · exact normalizeLabels_idem _
-
 -- The empty step leaves a normalized configuration unchanged.
 theorem nextConfig_nil {root : State} {config : List String}
     (h : normalizeLabels config = config) : nextConfig root config [] = config := by
@@ -194,16 +183,12 @@ section Steps
 variable {chart : Chart} {config : List String}
 
 theorem Theorem5Hypotheses.hasLabel (h : Theorem5Hypotheses chart) {t : Transition}
-    (ht : t ∈ chart.transitions) : ∀ x ∈ t.sources ++ t.targets, HasLabel chart.root x := by
-  intro x hx
-  rcases List.mem_append.mp hx with hx | hx
-  · exact hasLabel_of_mem_allLabels ((h.sc.sources t ht).2 x hx)
-  · exact hasLabel_of_mem_allLabels ((h.sc.targets t ht).2 x hx)
+    (ht : t ∈ chart.transitions) : ∀ x ∈ t.sources ++ t.targets, HasLabel chart.root x :=
+  h.sc.hasLabel ht
 
 theorem Theorem5Hypotheses.ne_nil (h : Theorem5Hypotheses chart) {t : Transition}
-    (ht : t ∈ chart.transitions) : t.sources ++ t.targets ≠ [] := by
-  intro hnil
-  exact (h.sc.sources t ht).1 (List.append_eq_nil_iff.mp hnil).1
+    (ht : t ∈ chart.transitions) : t.sources ++ t.targets ≠ [] :=
+  h.sc.ne_nil ht
 
 -- The sources of transitions relevant in a legal configuration are
 -- consistent.
@@ -230,8 +215,8 @@ theorem Theorem5Hypotheses.not_relevant_both (h : Theorem5Hypotheses chart)
     obtain ⟨e, he, -⟩ := int
     rw [Option.mem_def, show tc.event = none from comp] at he
     cases he
-  obtain ⟨sa, hsa⟩ := transitionScope_isSome (h.ne_nil htc) (h.hasLabel htc)
-  obtain ⟨sb, hsb⟩ := transitionScope_isSome (h.ne_nil hti) (h.hasLabel hti)
+  obtain ⟨sa, hsa⟩ := h.sc.scope htc
+  obtain ⟨sb, hsb⟩ := h.sc.scope hti
   have hnrel : ¬ AncestrallyRelated chart.root sa sb := fun hrel =>
     h.c10 tc htc ti hti comp int ⟨hne, h.consistentSources legal rc ri, sa, hsa, sb, hsb, hrel⟩
   obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (h.sc.sources tc htc).1
@@ -270,8 +255,8 @@ theorem Theorem5Hypotheses.not_higherPriority (h : Theorem5Hypotheses chart)
       obtain ⟨outer, houter, hwithin⟩ := hnest inner hinner
       obtain ⟨hinner, hmin⟩ := mem_minimalSources.mp hinner
       have houter := (mem_minimalSources.mp houter).1
-      obtain ⟨s', hs'⟩ := transitionScope_isSome (h.ne_nil ht') (h.hasLabel ht')
-      obtain ⟨s, hs⟩ := transitionScope_isSome (h.ne_nil ht) (h.hasLabel ht)
+      obtain ⟨s', hs'⟩ := h.sc.scope ht'
+      obtain ⟨s, hs⟩ := h.sc.scope ht
       have hw : Within chart.root inner s := within_transitive chart.root h.sc.unique hwithin
         (within_of_transitionScope hs (List.mem_append_left _ houter))
       have hw' : Within chart.root inner s' :=
@@ -467,10 +452,6 @@ theorem not_enabled_of_dead (hs : UMLStable chart config) {d : String}
 
 theorem enqueue_nil (p : Bool) (queue : List String) : enqueue p [] queue = queue := by
   cases p <;> simp [enqueue]
-
-theorem normalized_nextConfig (root : State) (config : List String) (step : List Transition) :
-    normalizeLabels (nextConfig root config step) = nextConfig root config step :=
-  normalizeLabels_idem _
 
 -- The transitions of a step on no event are completion transitions, and
 -- those of a step on one event from a stable configuration are triggered

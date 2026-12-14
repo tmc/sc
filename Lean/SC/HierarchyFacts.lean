@@ -1763,6 +1763,21 @@ theorem normalizeLabels_congr {l l' : List String} (h : ∀ x, x ∈ l ↔ x ∈
     rw [mem_normalizeLabels, mem_normalizeLabels]
     exact h x
 
+theorem normalizeLabels_idem (l : List String) :
+    normalizeLabels (normalizeLabels l) = normalizeLabels l :=
+  normalizeLabels_congr fun _ => mem_normalizeLabels
+
+theorem normalized_initialConfiguration (root : State) :
+    normalizeLabels root.initialConfiguration = root.initialConfiguration := by
+  unfold State.initialConfiguration State.defaultCompletion
+  split
+  · rfl
+  · exact normalizeLabels_idem _
+
+theorem normalized_nextConfig (root : State) (config : List String) (step : List Transition) :
+    normalizeLabels (nextConfig root config step) = nextConfig root config step :=
+  normalizeLabels_idem _
+
 -- nextConfig depends only on which states and transitions its arguments
 -- contain.
 theorem nextConfig_congr {root : State} {config config' : List String}

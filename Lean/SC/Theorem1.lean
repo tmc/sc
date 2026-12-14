@@ -129,16 +129,12 @@ theorem Theorem1Hypotheses.event (h : Theorem1Hypotheses chart config input) {t 
 
 theorem Theorem1Hypotheses.hasLabel (h : Theorem1Hypotheses chart config input)
     {t : Transition} (ht : t ∈ chart.transitions) :
-    ∀ x ∈ t.sources ++ t.targets, HasLabel chart.root x := by
-  intro x hx
-  rcases List.mem_append.mp hx with hx | hx
-  · exact hasLabel_of_mem_allLabels ((h.sc.sources t ht).2 x hx)
-  · exact hasLabel_of_mem_allLabels ((h.sc.targets t ht).2 x hx)
+    ∀ x ∈ t.sources ++ t.targets, HasLabel chart.root x :=
+  h.sc.hasLabel ht
 
 theorem Theorem1Hypotheses.ne_nil (h : Theorem1Hypotheses chart config input)
-    {t : Transition} (ht : t ∈ chart.transitions) : t.sources ++ t.targets ≠ [] := by
-  intro hnil
-  exact (h.sc.sources t ht).1 (List.append_eq_nil_iff.mp hnil).1
+    {t : Transition} (ht : t ∈ chart.transitions) : t.sources ++ t.targets ≠ [] :=
+  h.sc.ne_nil ht
 
 theorem Theorem1Hypotheses.inScope (h : Theorem1Hypotheses chart config input)
     {t : Transition} (ht : t ∈ chart.transitions) {s : String} (hs : s ∈ t.sources) :
@@ -184,8 +180,8 @@ theorem Theorem1Hypotheses.consistent_external_internal
       · exact rte x hx
       · exact rti x hx
     exact consistent_of_legal h.sc.unique h.sc.leaves h.legal (hmem a ha) (hmem b hb)
-  obtain ⟨sa, hsa⟩ := transitionScope_isSome (h.ne_nil hte) (h.hasLabel hte)
-  obtain ⟨sb, hsb⟩ := transitionScope_isSome (h.ne_nil hti) (h.hasLabel hti)
+  obtain ⟨sa, hsa⟩ := h.sc.scope hte
+  obtain ⟨sb, hsb⟩ := h.sc.scope hti
   have hnrel : ¬ AncestrallyRelated chart.root sa sb := fun hrel =>
     h.c3 te hte ti hti ext int ⟨hne, hcons, sa, hsa, sb, hsb, hrel⟩
   obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (h.sc.sources te hte).1
