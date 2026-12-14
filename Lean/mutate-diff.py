@@ -2,12 +2,11 @@
 """Mutation-check the Go/Lean bridge in an isolated source copy.
 
 Usage: python3 Lean/mutate-diff.py
-Logs remain under ~/tmp/sc/YYYYMMDD-lean-mutations/run-*/.
+The first line gives the temporary directory containing the logs and results.
 The source copy and build output are removed on exit. The working tree
 is never mutated. A compile error or failed tool invocation is not a kill.
 """
 
-import datetime
 import hashlib
 import json
 import os
@@ -61,9 +60,7 @@ MUTATIONS = [
 
 def main():
     root = Path(__file__).resolve().parent.parent
-    base = Path.home() / "tmp/sc" / (datetime.date.today().strftime("%Y%m%d") + "-lean-mutations")
-    base.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="run-", dir=base))
+    work = Path(tempfile.mkdtemp(prefix="sc-lean-mutations-"))
     scratch = Path(tempfile.mkdtemp())
     tree = scratch / "tree"
     tree.mkdir()
