@@ -1,5 +1,6 @@
 import SC.Examples
-import SC.Theorem4
+import SC.Delivery
+import SC.ExploreRuns
 
 namespace SC.Examples
 namespace CompletionJoin
@@ -233,6 +234,39 @@ theorem singleEvent_never {π : Nat → Valuation} (h : IsRun (singleEventExtern
     rw [h0]
     exact initial
   | succ n ih => exact move ih (h.2 n).1
+
+open Explore
+
+private def observation : Comparison → Option (String × Nat × Nat)
+  | .different s trace vs => some (s, trace.length, vs.length)
+  | _ => none
+
+-- Use the computed result to talk about the paper's runs. There is no
+-- restriction to a fixed number of arrivals or to the three trigger names.
+theorem shortest :
+    (∃ π, IsRun (statemateExternalSTS chart) π ∧ InState (π 6) "x1") ∧
+    (∀ π, IsRun (statemateExternalSTS chart) π → ∀ n, InState (π n) "x1" → 6 ≤ n) ∧
+    ¬ (∃ π, IsRun (singleEventExternalSTS chart) π ∧ ∃ n, InState (π n) "x1") := by
+  have spec := compareDelivery_correct chart chart.externalTriggers defaultFuel
+  have result : observation (compareDelivery chart) = some ("x1", 6, 28) := by decide +kernel
+  cases eq : compareDelivery chart <;> rw [eq] at result spec
+  case agree | unknown => contradiction
+  case different s trace vs =>
+    simp only [observation, Option.some.injEq, Prod.mk.injEq] at result
+    obtain ⟨rfl, len, _⟩ := result
+    obtain ⟨⟨v, replay, hit⟩, closed, _, min⟩ := spec
+    have never : ¬ (Model.mk chart .singleEvent chart.externalTriggers).Activates "x1" := by
+      rintro ⟨n, w, path, active⟩
+      exact closed.excludes n ⟨_, path, List.contains_iff_mem.mpr active⟩
+    refine ⟨?_, ?_, fun h => never ((Model.activates_iff_run wellFormed
+      Model.covers_externalTriggers).mpr h)⟩
+    · obtain ⟨π, run, hv⟩ := (Model.replay_sound replay).run wellFormed
+      exact ⟨π, run, by rw [← len, hv]; exact hit⟩
+    · intro π run n active
+      obtain ⟨k, le, w, path, cfg⟩ := Model.of_run (m := ⟨chart, .statemate,
+        chart.externalTriggers⟩) wellFormed Model.covers_externalTriggers run n
+      rw [← len]
+      exact Nat.le_trans (min k w path "x1" (by rw [← cfg]; exact active) never) le
 
 end CompletionJoin
 

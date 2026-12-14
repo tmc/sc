@@ -19,6 +19,7 @@ import SC.Theorem2
 import SC.Theorem3
 import SC.Theorem4
 import SC.Theorem5
+import SC.Delivery
 import SC.ExploreRuns
 import SC.Theorem7
 import SC.Theorem8
